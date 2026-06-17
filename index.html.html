@@ -1,0 +1,1771 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ט.נ.א הובלות - מערכת ניהול</title>
+    
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
+    
+    <!-- Firebase Compat SDK (Works locally without ES import / CORS blocks) -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+    <!-- Tailwind CSS with custom palette -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            dark: '#11557c',     
+                            light: '#bde0e3',    
+                            accent: '#2a8b9d',   
+                            muted: '#f0f7f8'     
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { background-color: #f3f8f9; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.3s ease-out forwards;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <!-- Fallback check for configurations -->
+    <script type="text/javascript">
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+            window.__firebase_config = JSON.stringify({
+                apiKey: "AIzaSyBMXwplw12UsfRM3pqCqD0x7WYVkreiXts",
+                authDomain: "tene-moving-526a2.firebaseapp.com",
+                projectId: "tene-moving-526a2",
+                storageBucket: "tene-moving-526a2.firebasestorage.app",
+                messagingSenderId: "618538878133",
+                appId: "1:618538878133:web:f62f52d0183ac40156aafc",
+                measurementId: "G-03LEMV089B"
+            });
+        }
+    </script>
+
+    <!-- Babel standalone parsing react syntax -->
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const ADMIN_PASSWORD = '1234';
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'tene-moving-526a2';
+
+        // Initialize Firebase safely with local Storage Fallback
+        let db = null;
+        let auth = null;
+        let isCloudMode = false;
+
+        try {
+            const firebaseConfig = JSON.parse(window.__firebase_config);
+            if (window.firebase && firebaseConfig && firebaseConfig.apiKey) {
+                const app = firebase.initializeApp(firebaseConfig);
+                db = firebase.firestore(app);
+                auth = firebase.auth(app);
+                isCloudMode = true;
+                console.log("Firebase initialized successfully in CLOUD mode.");
+            } else {
+                console.warn("No Firebase API Key found. App running in LOCAL-ONLY mode (localStorage).");
+            }
+        } catch (e) {
+            console.error("Firebase init error, falling back to local mode:", e);
+        }
+
+        // --- INVENTORY DEFAULT ASSETS ---
+        const DEFAULT_INVENTORY = [
+            { id: 'sofa', nameEn: 'Sofa (3 Seats)', nameHe: 'ספה (3 מושבים)', category: 'Living Room', volume: 2.5, icon: 'sofa' },
+            { id: 'tv', nameEn: 'Television', nameHe: 'טלוויזיה', category: 'Living Room', volume: 0.3, icon: 'tv' },
+            { id: 'armchair', nameEn: 'Armchair', nameHe: 'כורסא', category: 'Living Room', volume: 1.0, icon: 'armchair' },
+            { id: 'bed', nameEn: 'Double Bed', nameHe: 'מיטה זוגית', category: 'Bedroom', volume: 2.2, icon: 'bed' },
+            { id: 'wardrobe', nameEn: 'Wardrobe', nameHe: 'ארון', category: 'Bedroom', volume: 3.0, icon: 'wardrobe' },
+            { id: 'dresser', nameEn: 'Dresser', nameHe: 'שידה', category: 'Bedroom', volume: 1.5, icon: 'dresser' },
+            { id: 'fridge', nameEn: 'Refrigerator', nameHe: 'מקרר', category: 'Kitchen', volume: 1.8, icon: 'fridge' },
+            { id: 'oven', nameEn: 'Oven', nameHe: 'תנור', category: 'Kitchen', volume: 0.6, icon: 'oven' },
+            { id: 'dining_table', nameEn: 'Dining Table', nameHe: 'שולחן אוכל', category: 'Kitchen', volume: 1.2, icon: 'dining_table' }
+        ];
+
+        // --- SEARCHABLE SELECT COMPONENT ---
+        const SearchableSelect = ({ label, value, onChange, options, placeholder, disabled = false }) => {
+            const [search, setSearch] = useState(value || '');
+            const [isOpen, setIsOpen] = useState(false);
+            const containerRef = useRef(null);
+
+            useEffect(() => { setSearch(value || ''); }, [value]);
+
+            useEffect(() => {
+                const handleClickOutside = (e) => {
+                    if (containerRef.current && !containerRef.current.contains(e.target)) {
+                        setIsOpen(false);
+                    }
+                };
+                document.addEventListener("mousedown", handleClickOutside);
+                return () => document.removeEventListener("mousedown", handleClickOutside);
+            }, [search, onChange]);
+
+            const filtered = options ? options.filter(c => c.includes(search)) : [];
+
+            return (
+                <div className="relative" ref={containerRef}>
+                    <label className="block text-sm font-semibold text-gray-700 mb-1">{label}</label>
+                    <input
+                        type="text"
+                        disabled={disabled}
+                        placeholder={placeholder || "הקלד לבחירה..."}
+                        className={`w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-medium text-right ${disabled ? 'opacity-50 bg-gray-100 cursor-not-allowed' : ''}`}
+                        value={search}
+                        onFocus={() => setIsOpen(true)}
+                        onChange={(e) => { 
+                            setSearch(e.target.value); 
+                            setIsOpen(true); 
+                            onChange(e.target.value);
+                        }}
+                    />
+                    {isOpen && !disabled && (
+                        <div className="absolute z-30 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                            {filtered.length > 0 ? filtered.map(opt => (
+                                <div key={opt} className="p-2.5 hover:bg-brand-muted hover:text-brand-dark cursor-pointer font-semibold text-gray-700 text-right" onClick={() => { onChange(opt); setSearch(opt); setIsOpen(false); }}>
+                                    {opt}
+                                </div>
+                            )) : <div className="p-2.5 text-gray-400 text-sm text-center">לא נמצא. הערך יישמר כפי שהוקלד.</div>}
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // --- TNA LOGO COMPONENT ---
+        const TnaLogo = ({ size = "large" }) => {
+            const isLarge = size === "large";
+            return (
+                <div className={`relative flex items-center justify-center ${isLarge ? 'w-64 h-64' : 'w-24 h-24'} mx-auto select-none`}>
+                    <div className="absolute inset-0 bg-gradient-to-tr from-brand-light via-white to-brand-muted rounded-full shadow-lg border border-white flex items-center justify-center">
+                        <div className="absolute top-2 text-[10px] sm:text-xs font-bold text-gray-400">בס"ד</div>
+                    </div>
+                    <div className="absolute w-[90%] h-[90%] bg-white rounded-full flex flex-col items-center justify-center p-2 shadow-inner">
+                        <div className="flex items-center space-x-2 space-x-reverse">
+                            <div className="flex flex-col items-center text-center">
+                                <span className={`font-black tracking-wider text-brand-dark leading-none ${isLarge ? 'text-4xl' : 'text-lg'}`}>ט.נ.א</span>
+                                <span className={`font-extrabold tracking-widest text-brand-accent ${isLarge ? 'text-lg' : 'text-[9px]'}`}>הובלות</span>
+                            </div>
+                            <svg className={`${isLarge ? 'w-16 h-16' : 'w-7 h-7'} text-brand-dark`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                <line x1="2" y1="8" x2="5" y2="8" strokeWidth="1.5" />
+                                <line x1="1" y1="12" x2="4" y2="12" strokeWidth="1.5" />
+                                <line x1="2" y1="16" x2="5" y2="16" strokeWidth="1.5" />
+                                <path d="M6 6h10v10H6z" fill="#f0f7f8" />
+                                <path d="M16 9h4l2 3v4h-6z" fill="#bde0e3" />
+                                <circle cx="9" cy="18" r="2" fill="currentColor" />
+                                <circle cx="18" cy="18" r="2" fill="currentColor" />
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- I18N DICTIONARY ---
+        const t = {
+            he: {
+                appTitle: "טנא הובלות", subTitle: "שירותי הובלה מקצועיים לכל חלקי הארץ", imCustomer: "הזמנת הובלה / קבלת הצעת מחיר", adminLogin: "כניסת מנהל",
+                password: "סיסמה", login: "היכנס", wrongPass: "סיסמה שגויה!", stepAddresses: "1. פרטי לקוח", stepInventory: "2. תכולה", stepSubmit: "3. סיום",
+                customerTitle: "פרטי לקוח", fullName: "שם מלא", phoneNum: "טלפון נייד", addressesTitle: "פרטי העמסה (מקור)", cityLabel: "עיר",
+                streetLabel: "רחוב", houseNumLabel: "מס' בית", aptNumLabel: "דירה", entranceLabel: "כניסה", floorLabel: "קומה (לדוגמה: 0, 1-, 2)",
+                elevatorLabel: "מעלית?", destAddressesTitle: "פרטי פריקה (יעד)", destAddressLabel: "כתובת פריקה", destAddressPlaceholder: "הזן רחוב ועיר יעד",
+                destFloorLabel: "קומה פריקה (לדוגמה: 0, 1-, 2)", destElevatorLabel: "האם יש מעלית בפריקה?", yes: "כן", no: "לא", next: "המשך",
+                back: "חזור", inventoryTitle: "מה אנחנו מובילים?", boxesTitle: "קרטונים וארגזים (כמות)", getQuoteBtn: "סיום למעבר", summaryTitle: "סיכום הזמנה",
+                summaryDesc: "אנא ודא/י שהפרטים נכונים לפני השליחה.", submitBtn: "שלח הזמנה לחברה", successTitle: "ההזמנה נשלחה בהצלחה!",
+                successDesc: "נתוני ההובלה התקבלו. אנו נחשב עבורך את הצעת המחיר הרשמית וניצור קשר בהקדם!", backHome: "חזור ללוח ההזמנות",
+                badgeShabbat: "לא בשבת", badgeWork: "עבודה עברית", badgeWarranty: "אחריות מלאה", badgeReliability: "אמינות ללא פשרות",
+                badgeExperience: "ניסיון עשיר", adminDash: "לוח בקרה מנהל", tabOrders: "הזמנות לקוחות", tabInventory: "ניהול מלאי",
+                tabPricing: "תעריפים", tabCalendar: "יומן הובלות", addNewItem: "הוספת פריט חדש למלאי", itemNameEn: "שם פריט (אנגלית)",
+                itemNameHe: "שם פריט (עברית)", category: "קטגוריה", volumeCbm: "נפח (קוב)", addItemBtn: "הוסף פריט", catLivingRoom: "סלון",
+                catBedroom: "חדר שינה", catKitchen: "מטבח", pathTypeLabel: "שביל גישה", pathTypePaved: "סלול",
+                pathTypeUnpaved: "לא סלול", distanceLabel: "מרחק עד הכניסה", dist0_10: "0 - 10 מטר",
+                dist10_50: "10 - 50 מטר", dist50plus: "מעל 50 מטר", distOther: "אחר", distOtherPlaceholder: "הזן מרחק (במטרים)",
+                assemblyLabel: "פירוק והרכבה", receiptTitle: "טופס פלט הזמנה", printBtn: "הדפס פלט", saveChangesBtn: "שמור את כל השינויים",
+                settingsSaved: "כל השינויים בהגדרות ובמלאי נשמרו בהצלחה!", pricingConfigTitle: "הגדרת תעריפים, תוספות ותמחור", basePriceLabel: "מחיר לקוב (₪)",
+                assemblyFeeLabel: "עלות פירוק והרכבה לפריט (₪)", noElevatorFeeLabel: "תוספת קומה ללא מעלית (₪)", unpavedPathFeeLabel: "תוספת שביל לא סלול (₪)",
+                mediumDistFeeLabel: "תוספת מרחק 10-50 מטר (₪)", longDistFeeLabel: "תוספת מרחק מעל 50 מטר/אחר (₪)",
+                singleBoxVolumeLabel: "נפח קרטון בודד (קוב)", baseVolumeCost: "מחיר בסיס לפי נפח", assemblySurchargeCost: "תוספת פירוק והרכבה",
+                elevatorSurchargeCost: "תוספת קומות (ללא מעלית)", pathSurchargeCost: "תוספת שבילי גישה", distanceSurchargeCost: "תוספת מרחק הליכה",
+                totalPriceCalculated: "מחיר סופי מחושב", cartonsCountLabel: "כמות קרטונים", deleteItem: "מחק", addToCalendar: "הוסף ליומן",
+                alreadyInCalendar: "שובץ ביומן", eventTitle: "כותרת אירוע", eventDate: "תאריך הובלה", eventTime: "שעת התחלה",
+                eventAddress: "כתובות (מקור ויעד)", eventDetails: "פרטים והערות", saveEvent: "שמור ביומן", cancel: "ביטול",
+                monthNames: ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"],
+                dayNames: ["א'", "ב'", "ג'", "ד'", "ה'", "ו'", "ש'"]
+            }
+        };
+
+        const ICONS = {
+            sofa: <React.Fragment><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5M4 14a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2M4 14c0-2.21 0-5.21 2-7a4 4 0 0 1 4-2h4a4 4 0 0 1 4 2c2 1.79 2 4.79 2 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></React.Fragment>,
+            tv: <React.Fragment><rect x="2" y="7" width="20" height="15" rx="2" ry="2" fill="none" stroke="currentColor" strokeWidth="2"/><polyline points="17 2 12 7 7 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></React.Fragment>,
+            armchair: <React.Fragment><path d="M6 14v4M18 14v4M6 14a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2M6 14c0-2 0-4 1-6a3 3 0 0 1 3-2h4a3 3 0 0 1 3 2c1 2 1 4 1 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></React.Fragment>,
+            bed: <React.Fragment><path d="M3 7v11M21 7v11M3 14h18M6 14v-4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></React.Fragment>,
+            wardrobe: <React.Fragment><rect x="4" y="2" width="16" height="20" rx="2" ry="2" fill="none" stroke="currentColor" strokeWidth="2"/><line x1="12" y1="2" x2="12" y2="22" stroke="currentColor" strokeWidth="2"/><path d="M9 12h.01M15 12h.01" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/></React.Fragment>,
+            dresser: <React.Fragment><rect x="3" y="4" width="18" height="16" rx="2" ry="2" fill="none" stroke="currentColor" strokeWidth="2"/><line x1="3" y1="10" x2="21" y2="10" stroke="currentColor" strokeWidth="2"/><line x1="3" y1="16" x2="21" y2="16" stroke="currentColor" strokeWidth="2"/><path d="M10 7h4M10 13h4M10 19h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></React.Fragment>,
+            fridge: <React.Fragment><rect x="5" y="2" width="14" height="20" rx="2" ry="2" fill="none" stroke="currentColor" strokeWidth="2"/><line x1="5" y1="9" x2="19" y2="9" stroke="currentColor" strokeWidth="2"/><path d="M9 4v2M9 12v3" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></React.Fragment>,
+            oven: <React.Fragment><rect x="4" y="3" width="16" height="18" rx="2" ry="2" fill="none" stroke="currentColor" strokeWidth="2"/><line x1="4" y1="8" x2="20" y2="8" stroke="currentColor" strokeWidth="2"/><circle cx="8" cy="5.5" r="1" fill="currentColor"/><circle cx="12" cy="5.5" r="1" fill="currentColor"/><circle cx="16" cy="5.5" r="1" fill="currentColor"/><rect x="7" y="11" width="10" height="7" rx="1" fill="none" stroke="currentColor" strokeWidth="2"/></React.Fragment>,
+            dining_table: <React.Fragment><rect x="3" y="6" width="18" height="4" rx="1" fill="none" stroke="currentColor" strokeWidth="2"/><line x1="5" y1="10" x2="5" y2="18" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/><line x1="19" y1="10" x2="19" y2="18" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></React.Fragment>,
+            box: <React.Fragment><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" fill="none" stroke="currentColor" strokeWidth="2"/><polyline points="3.27 6.96 12 12.01 20.73 6.96" fill="none" stroke="currentColor" strokeWidth="2"/><line x1="12" y1="22.08" x2="12" y2="12" fill="none" stroke="currentColor" strokeWidth="2"/></React.Fragment>
+        };
+
+        const SvgIcon = ({ name }) => (
+            <svg viewBox="0 0 24 24" className="w-10 h-10 text-brand-dark mb-2">
+                {ICONS[name] || ICONS['box']}
+            </svg>
+        );
+
+        // --- MAIN APP COMPONENT ---
+        const App = () => {
+            // Determine initial view based on URL parameters (for WhatsApp links)
+            const [view, setView] = useState(() => {
+                const params = new URLSearchParams(window.location.search);
+                return params.get('flow') === 'client' ? 'customer_flow' : 'admin_login';
+            }); 
+            
+            const [adminTab, setAdminTab] = useState('orders'); 
+            const [lang, setLang] = useState('he'); 
+            const [user, setUser] = useState(null); 
+
+            // Config & Pricing State (with localStorage fallback default values)
+            const [pricePerCbm, setPricePerCbm] = useState(100);
+            const [assemblyFee, setAssemblyFee] = useState(150);
+            const [noElevatorFee, setNoElevatorFee] = useState(50);
+            const [unpavedPathFee, setUnpavedPathFee] = useState(150);
+            const [mediumDistanceFee, setMediumDistanceFee] = useState(100);
+            const [longDistanceFee, setLongDistanceFee] = useState(250);
+            const [boxVolume, setBoxVolume] = useState(0.1);
+            const [inventory, setInventory] = useState(DEFAULT_INVENTORY);
+
+            // Business Info Settings
+            const [bizName, setBizName] = useState('ט.נ.א הובלות');
+            const [bizHp, setBizHp] = useState('515437890');
+            const [bizPhone, setBizPhone] = useState('055-2957353');
+            const [bizEmail, setBizEmail] = useState('info@tna-moving.co.il');
+            const [bizAddress, setBizAddress] = useState('רחוב ירושלים 42, תל אביב');
+
+            // Synced lists
+            const [orders, setOrders] = useState([]);
+            const [events, setEvents] = useState([]);
+            const [teams, setTeams] = useState([]);
+            const [trucks, setTrucks] = useState([]);
+            const [treatments, setTreatments] = useState([]);
+            const [invoices, setInvoices] = useState([]);
+
+            // State for Order Form
+            const [step, setStep] = useState(1);
+            const [customerName, setCustomerName] = useState('');
+            const [phonePrefix, setPhonePrefix] = useState('050');
+            const [phoneSuffix, setPhoneSuffix] = useState('');
+            const [customerEmail, setCustomerEmail] = useState('');
+
+            const [originCity, setOriginCity] = useState('');
+            const [originStreet, setOriginStreet] = useState('');
+            const [originHouse, setOriginHouse] = useState('');
+            const [originApt, setOriginApt] = useState('');
+            const [originEntrance, setOriginEntrance] = useState('');
+            const [originFloor, setOriginFloor] = useState('0');
+            const [originElevator, setOriginElevator] = useState(null);
+            const [originPathType, setOriginPathType] = useState('paved');
+            const [originPathDistance, setOriginPathDistance] = useState('0-10');
+            const [originPathDistanceOther, setOriginPathDistanceOther] = useState('');
+
+            const [destCity, setDestCity] = useState('');
+            const [destStreet, setDestStreet] = useState('');
+            const [destHouse, setDestHouse] = useState('');
+            const [destApt, setDestApt] = useState('');
+            const [destEntrance, setDestEntrance] = useState('');
+            const [destFloor, setDestFloor] = useState('0');
+            const [destElevator, setDestElevator] = useState(null);
+            const [destPathType, setDestPathType] = useState('paved');
+            const [destPathDistance, setDestPathDistance] = useState('0-10');
+            const [destPathDistanceOther, setDestPathDistanceOther] = useState('');
+
+            const [itemsCount, setItemsCount] = useState({});
+            const [itemsAssembly, setItemsAssembly] = useState({});
+            const [boxQuantity, setBoxQuantity] = useState(0);
+
+            // UI Popups & Helpers
+            const [isEventModalOpen, setIsEventModalOpen] = useState(false);
+            const [currentEvent, setCurrentEvent] = useState(null);
+            const [currentMonthDate, setCurrentMonthDate] = useState(new Date());
+            const [lastSubmittedOrder, setLastSubmittedOrder] = useState(null);
+            
+            // Auth State
+            const [authMode, setAuthMode] = useState('login');
+            const [authEmail, setAuthEmail] = useState('');
+            const [authPassword, setAuthPassword] = useState('');
+            const [authName, setAuthName] = useState('');
+            const [authPhone, setAuthPhone] = useState('');
+            const [authError, setAuthError] = useState('');
+            const [isLocalAdmin, setIsLocalAdmin] = useState(false);
+
+            const dict = t[lang];
+            const dir = 'rtl';
+
+            // Custom Item State
+            const [newItem, setNewItem] = useState({ nameEn: '', nameHe: '', category: 'Living Room', volume: '' });
+
+            // --- ISRAEL GOV API: CITIES AND STREETS ---
+            const [citiesList, setCitiesList] = useState([]);
+            const [originStreets, setOriginStreets] = useState([]);
+            const [destStreets, setDestStreets] = useState([]);
+
+            // Fetch Cities on App Mount
+            useEffect(() => {
+                fetch('https://data.gov.il/api/3/action/datastore_search?resource_id=5c78e9fa-c2e2-4771-93ff-7f400a12f7ba&limit=2000')
+                    .then(res => res.json())
+                    .then(data => {
+                        const cList = data.result.records
+                            .map(r => r['שם_ישוב'].trim())
+                            .filter(n => n && n !== 'לא רשום')
+                            .sort();
+                        setCitiesList([...new Set(cList)]);
+                    })
+                    .catch(err => console.error("Error fetching cities", err));
+            }, []);
+
+            // Helper to fetch streets by city
+            const fetchStreetsForCity = async (cityName, setStreetsState) => {
+                if (!cityName || !citiesList.includes(cityName)) {
+                    setStreetsState([]);
+                    return;
+                }
+                try {
+                    const res = await fetch(`https://data.gov.il/api/3/action/datastore_search?resource_id=9ad3862c-8391-4b2f-84a4-2d4c68625f4b&limit=5000&q=${encodeURIComponent(cityName)}`);
+                    const data = await res.json();
+                    const sList = data.result.records
+                        .filter(r => r['שם_ישוב'].trim() === cityName)
+                        .map(r => r['שם_רחוב'].trim())
+                        .filter(n => n && n !== 'לא רשום')
+                        .sort();
+                    setStreetsState([...new Set(sList)]);
+                } catch (err) {
+                    console.error("Error fetching streets", err);
+                    setStreetsState([]);
+                }
+            };
+
+            // Trigger street fetch when cities change in the form
+            useEffect(() => { fetchStreetsForCity(originCity, setOriginStreets); }, [originCity, citiesList]);
+            useEffect(() => { fetchStreetsForCity(destCity, setDestStreets); }, [destCity, citiesList]);
+
+            // --- FIREBASE SECURITY AUTH RULE 3 ---
+            useEffect(() => {
+                if (isCloudMode && auth) {
+                    const unsubscribe = auth.onAuthStateChanged(async (usr) => {
+                        setUser(usr);
+                        // If no user is logged in, fall back to anonymous or custom token automatically
+                        if (!usr) {
+                            try {
+                                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                                    await auth.signInWithCustomToken(__initial_auth_token);
+                                } else {
+                                    await auth.signInAnonymously();
+                                }
+                            } catch (e) {
+                                console.error("Auth error:", e);
+                            }
+                        }
+                    });
+                    return () => unsubscribe();
+                }
+            }, []);
+
+            // Initialize local data loads and fallback listeners
+            useEffect(() => {
+                if (isCloudMode && user) {
+                    const unsubOrders = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('orders')
+                        .onSnapshot((snap) => setOrders(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))), (err) => console.error(err));
+                    const unsubEvents = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events')
+                        .onSnapshot((snap) => setEvents(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))), (err) => console.error(err));
+                    const unsubTeams = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('teams')
+                        .onSnapshot((snap) => setTeams(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))), (err) => console.error(err));
+                    const unsubTrucks = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('trucks')
+                        .onSnapshot((snap) => setTrucks(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))), (err) => console.error(err));
+                    const unsubTreatments = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('treatments')
+                        .onSnapshot((snap) => setTreatments(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))), (err) => console.error(err));
+                    const unsubInvoices = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('invoices')
+                        .onSnapshot((snap) => setInvoices(snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))), (err) => console.error(err));
+                    const unsubConfig = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('global')
+                        .onSnapshot((docSnap) => {
+                            if (docSnap.exists) {
+                                const data = docSnap.data();
+                                if (data.pricePerCbm !== undefined) setPricePerCbm(Number(data.pricePerCbm));
+                                if (data.assemblyFee !== undefined) setAssemblyFee(Number(data.assemblyFee));
+                                if (data.noElevatorFee !== undefined) setNoElevatorFee(Number(data.noElevatorFee));
+                                if (data.unpavedPathFee !== undefined) setUnpavedPathFee(Number(data.unpavedPathFee));
+                                if (data.mediumDistanceFee !== undefined) setMediumDistanceFee(Number(data.mediumDistanceFee));
+                                if (data.longDistanceFee !== undefined) setLongDistanceFee(Number(data.longDistanceFee));
+                                if (data.boxVolume !== undefined) setBoxVolume(Number(data.boxVolume));
+                                if (data.inventory !== undefined) setInventory(data.inventory);
+                                if (data.bizName !== undefined) setBizName(data.bizName);
+                                if (data.bizHp !== undefined) setBizHp(data.bizHp);
+                                if (data.bizPhone !== undefined) setBizPhone(data.bizPhone);
+                                if (data.bizEmail !== undefined) setBizEmail(data.bizEmail);
+                                if (data.bizAddress !== undefined) setBizAddress(data.bizAddress);
+                            }
+                        }, (err) => console.error(err));
+
+                    return () => { unsubOrders(); unsubEvents(); unsubTeams(); unsubTrucks(); unsubTreatments(); unsubInvoices(); unsubConfig(); };
+                } else if (!isCloudMode) {
+                    setOrders(JSON.parse(localStorage.getItem('moving_orders') || '[]'));
+                    setEvents(JSON.parse(localStorage.getItem('moving_events') || '[]'));
+                    setTeams(JSON.parse(localStorage.getItem('moving_teams') || '[]'));
+                    setTrucks(JSON.parse(localStorage.getItem('moving_trucks') || '[]'));
+                    setTreatments(JSON.parse(localStorage.getItem('moving_treatments') || '[]'));
+                    setInvoices(JSON.parse(localStorage.getItem('moving_invoices') || '[]'));
+                    
+                    const localConfig = JSON.parse(localStorage.getItem('moving_pricing_config') || '{}');
+                    if (localConfig.pricePerCbm !== undefined) setPricePerCbm(localConfig.pricePerCbm);
+                    if (localConfig.assemblyFee !== undefined) setAssemblyFee(localConfig.assemblyFee);
+                    if (localConfig.noElevatorFee !== undefined) setNoElevatorFee(localConfig.noElevatorFee);
+                    if (localConfig.unpavedPathFee !== undefined) setUnpavedPathFee(localConfig.unpavedPathFee);
+                    if (localConfig.mediumDistanceFee !== undefined) setMediumDistanceFee(localConfig.mediumDistanceFee);
+                    if (localConfig.longDistanceFee !== undefined) setLongDistanceFee(localConfig.longDistanceFee);
+                    if (localConfig.boxVolume !== undefined) setBoxVolume(localConfig.boxVolume);
+                    if (localConfig.inventory !== undefined) setInventory(localConfig.inventory);
+                    if (localConfig.bizName !== undefined) setBizName(localConfig.bizName);
+                    if (localConfig.bizHp !== undefined) setBizHp(localConfig.bizHp);
+                    if (localConfig.bizPhone !== undefined) setBizPhone(localConfig.bizPhone);
+                    if (localConfig.bizEmail !== undefined) setBizEmail(localConfig.bizEmail);
+                    if (localConfig.bizAddress !== undefined) setBizAddress(localConfig.bizAddress);
+                }
+            }, [user]);
+
+            const saveConfigToCloud = async (customConfig = {}) => {
+                const configData = {
+                    pricePerCbm, assemblyFee, noElevatorFee, unpavedPathFee, mediumDistanceFee, longDistanceFee, boxVolume, inventory,
+                    bizName, bizHp, bizPhone, bizEmail, bizAddress,
+                    ...customConfig
+                };
+                if (isCloudMode && user) {
+                    const configDoc = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('config').doc('global');
+                    await configDoc.set(configData);
+                } else {
+                    localStorage.setItem('moving_pricing_config', JSON.stringify(configData));
+                }
+            };
+
+            const formatAddress = (city, street, house, apt, entrance) => {
+                let parts = [];
+                if(city) parts.push(city);
+                if(street) parts.push(street);
+                if(house) parts.push(house);
+                let aptEnt = [];
+                if(apt) aptEnt.push(`דירה ${apt}`);
+                if(entrance) aptEnt.push(`כניסה ${entrance}`);
+                if(aptEnt.length > 0) parts.push(aptEnt.join(', '));
+                return parts.join(', ');
+            };
+
+            const calculateOrderTotals = (order) => {
+                let itemsVolume = 0;
+                let assemblyCount = 0;
+
+                Object.entries(order.itemsCount || {}).forEach(([id, qty]) => {
+                    if (qty > 0) {
+                        const item = inventory.find(i => i.id === id);
+                        if (item) {
+                            itemsVolume += (item.volume * qty);
+                            if (order.itemsAssembly && order.itemsAssembly[id]) assemblyCount += qty;
+                        }
+                    }
+                });
+
+                const cartonsCbm = (Number(order.boxQuantity || 0) * boxVolume);
+                const totalVolume = itemsVolume + cartonsCbm;
+                const baseCost = totalVolume * pricePerCbm;
+                const assemblyCost = assemblyCount * assemblyFee;
+
+                let elevatorCost = 0;
+                if (order.elevator === false) elevatorCost += Math.max(0, Number(order.floor || 0)) * noElevatorFee;
+                if (order.destElevator === false) elevatorCost += Math.max(0, Number(order.destFloor || 0)) * noElevatorFee;
+
+                let pathCost = 0;
+                if (order.pathType === 'unpaved') pathCost += unpavedPathFee;
+                if (order.destPathType === 'unpaved') pathCost += unpavedPathFee;
+
+                let distanceCost = 0;
+                if (order.pathDistance === '10-50') distanceCost += mediumDistanceFee;
+                if (order.pathDistance === '50+' || order.pathDistance === 'other') distanceCost += longDistanceFee;
+                if (order.destPathDistance === '10-50') distanceCost += mediumDistanceFee;
+                if (order.destPathDistance === '50+' || order.destPathDistance === 'other') distanceCost += longDistanceFee;
+
+                const finalPrice = baseCost + assemblyCost + elevatorCost + pathCost + distanceCost;
+
+                return {
+                    cbm: totalVolume.toFixed(2), baseCost: baseCost.toFixed(0),
+                    assemblyCost: assemblyCost.toFixed(0), elevatorCost: elevatorCost.toFixed(0),
+                    pathCost: pathCost.toFixed(0), distanceCost: distanceCost.toFixed(0),
+                    price: finalPrice.toFixed(0)
+                };
+            };
+
+            const submitCustomerFlow = async () => {
+                const orderData = {
+                    customerName,
+                    customerPhone: `${phonePrefix}-${phoneSuffix}`,
+                    customerEmail,
+                    originCity, originStreet, originHouse, originApt, originEntrance,
+                    floor: originFloor, elevator: originElevator,
+                    pathType: originPathType, pathDistance: originPathDistance, pathDistanceOther: originPathDistanceOther,
+                    destCity, destStreet, destHouse, destApt, destEntrance,
+                    destFloor, destElevator, 
+                    destPathType, destPathDistance, destPathDistanceOther,
+                    itemsCount, itemsAssembly, boxQuantity,
+                    dateSubmitted: new Date().toLocaleString()
+                };
+
+                if (isCloudMode && user) {
+                    const ordersCol = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('orders');
+                    const docRef = await ordersCol.add(orderData);
+                    setLastSubmittedOrder({ id: docRef.id, ...orderData });
+                } else {
+                    const localOrders = JSON.parse(localStorage.getItem('moving_orders') || '[]');
+                    const simulatedId = 'ord_' + Date.now();
+                    const newOrder = { id: simulatedId, ...orderData };
+                    localOrders.push(newOrder);
+                    localStorage.setItem('moving_orders', JSON.stringify(localOrders));
+                    setOrders(localOrders);
+                    setLastSubmittedOrder(newOrder);
+                }
+                setStep(4);
+            };
+
+            // Calendar Logic
+            const saveCalendarEvent = async () => {
+                if(!currentEvent.date) {
+                    alert("נא לבחור תאריך הובלה");
+                    return;
+                }
+                if (isCloudMode && user) {
+                    const eventDoc = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(currentEvent.id);
+                    await eventDoc.set(currentEvent);
+                } else {
+                    const localEvents = JSON.parse(localStorage.getItem('moving_events') || '[]');
+                    const idx = localEvents.findIndex(e => e.id === currentEvent.id);
+                    if (idx >= 0) localEvents[idx] = currentEvent;
+                    else localEvents.push(currentEvent);
+                    localStorage.setItem('moving_events', JSON.stringify(localEvents));
+                    setEvents(localEvents);
+                }
+                setIsEventModalOpen(false);
+            };
+
+            const handleLoginSubmit = async () => {
+                setAuthError('');
+                if (!authEmail || !authPassword) {
+                    setAuthError("יש להזין אימייל וסיסמה.");
+                    return;
+                }
+                if (isCloudMode && auth) {
+                    try {
+                        await auth.signInWithEmailAndPassword(authEmail, authPassword);
+                        setView('admin_dash');
+                    } catch (err) {
+                        setAuthError("שגיאה בהתחברות. אנא בדוק פרטים ונסה שוב.");
+                    }
+                } else {
+                    const users = JSON.parse(localStorage.getItem('local_admins') || '[]');
+                    const found = users.find(u => u.email === authEmail && u.password === authPassword);
+                    if (found) {
+                        setIsLocalAdmin(true);
+                        setView('admin_dash');
+                    } else {
+                        setAuthError("משתמש לא נמצא או סיסמה שגויה.");
+                    }
+                }
+            };
+
+            const handleRegisterSubmit = async () => {
+                setAuthError('');
+                if (!authEmail || !authPassword || !authName || !authPhone) {
+                    setAuthError("יש למלא את כל השדות.");
+                    return;
+                }
+                if (isCloudMode && auth) {
+                    try {
+                        const cred = await auth.createUserWithEmailAndPassword(authEmail, authPassword);
+                        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('admins').doc(cred.user.uid).set({
+                            name: authName,
+                            phone: authPhone,
+                            email: authEmail
+                        });
+                        setView('admin_dash');
+                    } catch (err) {
+                        setAuthError("שגיאה בהרשמה: " + err.message);
+                    }
+                } else {
+                    const users = JSON.parse(localStorage.getItem('local_admins') || '[]');
+                    if (users.find(u => u.email === authEmail)) {
+                        setAuthError("כתובת האימייל כבר קיימת במערכת.");
+                        return;
+                    }
+                    users.push({ email: authEmail, password: authPassword, name: authName, phone: authPhone });
+                    localStorage.setItem('local_admins', JSON.stringify(users));
+                    setIsLocalAdmin(true);
+                    setView('admin_dash');
+                }
+            };
+
+            const handleLogout = async () => {
+                if (isCloudMode && auth) {
+                    await auth.signOut();
+                } else {
+                    setIsLocalAdmin(false);
+                }
+                setView('admin_login');
+                setAuthEmail('');
+                setAuthPassword('');
+            };
+
+            const handleSaveChanges = async () => {
+                try {
+                    await saveConfigToCloud();
+                    alert("ההגדרות נשמרו בהצלחה!");
+                } catch(e) {
+                    console.error("שגיאה בשמירת נתונים", e);
+                }
+            };
+
+            const handleAddItem = () => {
+                if(!newItem.nameEn || !newItem.nameHe || !newItem.volume) return;
+                const newInvItem = {
+                    id: 'item_' + Date.now(),
+                    nameEn: newItem.nameEn, nameHe: newItem.nameHe,
+                    category: newItem.category, volume: parseFloat(newItem.volume), icon: 'box'
+                };
+                const updatedInv = [...inventory, newInvItem];
+                setInventory(updatedInv);
+                setNewItem({ nameEn: '', nameHe: '', category: 'Living Room', volume: '' }); 
+            };
+
+            const handleUpdateItem = (id, field, value) => {
+                const updated = inventory.map(item => item.id === id ? { ...item, [field]: field === 'volume' ? parseFloat(value) || 0 : value } : item);
+                setInventory(updated);
+            };
+
+            const handleDeleteItem = (id) => {
+                const updated = inventory.filter(item => item.id !== id);
+                setInventory(updated);
+            };
+
+            const getClientLink = () => {
+                // בנייה בטוחה ונקייה של כתובת ה-URL ללקוח
+                let baseUrl = window.location.origin;
+                let path = window.location.pathname;
+                if (path.endsWith('index.html')) {
+                    path = path.substring(0, path.length - 'index.html'.length);
+                }
+                return `${baseUrl}${path}?flow=client`;
+            };
+
+            const sendOrderLinkToWhatsApp = () => {
+                if (window.location.protocol === 'file:') {
+                    alert("❌ שגיאה: אתה מנסה לשלוח קישור מהקובץ המקומי במחשב!\nהקישור הזה לא יעבוד ללקוח לעולם.\n\n✅ הפתרון: היכנס קודם לדפדפן אל הכתובת האמיתית של Netlify (שמתחילה ב-https), התחבר לאדמין, ושלח משם.");
+                    return;
+                }
+                if (phoneSuffix.length < 7) {
+                    alert("יש להזין מספר טלפון תקין לפני השליחה.");
+                    return;
+                }
+                const combinedPhone = `${phonePrefix}${phoneSuffix}`;
+                // מבודדים את הקישור לגמרי עם שורות ריקות כדי שוואטסאפ יהפוך אותו ללחיץ בוודאות
+                const text = encodeURIComponent(`שלום ${customerName || 'לקוח יקר'},\nנשמח אם תמלא את פרטי ההובלה שלך בקישור הבא:\n\n${getClientLink()}\n\nתודה, ${bizName}!`);
+                window.open(`https://wa.me/972${combinedPhone.substring(1)}?text=${text}`, '_blank');
+            };
+
+            const sendOrderLinkToEmail = () => {
+                if (window.location.protocol === 'file:') {
+                    alert("❌ לא ניתן לשלוח מייל מגרסה מקומית. היכנס דרך Netlify.");
+                    return;
+                }
+                if (!customerEmail || !customerEmail.includes('@')) {
+                    alert("יש להזין כתובת אימייל תקינה לפני השליחה.");
+                    return;
+                }
+                const subject = encodeURIComponent(`הזמנת הובלה - ${bizName}`);
+                const body = encodeURIComponent(`שלום ${customerName || 'לקוח יקר'},\n\nנשמח אם תוכל למלא את פרטי ההובלה שלך בקישור הבא:\n\n${getClientLink()}\n\nתודה,\nצוות ${bizName}`);
+                window.location.href = `mailto:${customerEmail}?subject=${subject}&body=${body}`;
+            };
+
+            const copyClientLink = () => {
+                const link = getClientLink();
+                if (window.location.protocol === 'file:') {
+                    alert("❌ אתה בגרסה מקומית. הקישור הזה שגוי:\n" + link + "\n\nהיכנס קודם דרך Netlify כדי להעתיק את הקישור האמיתי.");
+                    return;
+                }
+                try {
+                    const el = document.createElement('textarea');
+                    el.value = link;
+                    document.body.appendChild(el);
+                    el.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(el);
+                    alert("✅ הקישור הועתק בהצלחה!\n\n" + link + "\n\nאפשר להדביק אותו בוואטסאפ או בכל מקום אחר.");
+                } catch (err) {
+                    alert("העתק את הקישור הבא ידנית:\n\n" + link);
+                }
+            };
+
+            const openEventModal = (order = null, existingEvent = null, defaultDate = '') => {
+                if (existingEvent) {
+                    setCurrentEvent(existingEvent);
+                } else if (order) {
+                    let invString = [];
+                    Object.entries(order.itemsCount).forEach(([id, qty]) => {
+                        if (qty > 0) {
+                            const item = inventory.find(i => i.id === id);
+                            const name = item ? item.nameHe : id;
+                            const hasAssembly = order.itemsAssembly && order.itemsAssembly[id] ? '(🛠️)' : '';
+                            invString.push(`${qty}x ${name} ${hasAssembly}`);
+                        }
+                    });
+                    if (order.boxQuantity > 0) invString.push(`${order.boxQuantity}x קרטונים`);
+
+                    const totals = calculateOrderTotals(order);
+                    const orderOrigin = formatAddress(order.originCity, order.originStreet, order.originHouse, order.originApt, order.originEntrance);
+                    const orderDest = formatAddress(order.destCity, order.destStreet, order.destHouse, order.destApt, order.destEntrance);
+
+                    setCurrentEvent({
+                        id: 'evt_' + Date.now(),
+                        orderId: order.id,
+                        title: `הובלה - ${order.customerName}`,
+                        date: defaultDate || '',
+                        time: '08:00',
+                        address: `${orderOrigin}\n➔ ${orderDest}`,
+                        details: `לקוח: ${order.customerName}\nטלפון: ${order.customerPhone}\nמחיר משוער: ₪${totals.price}\n\nתכולה: ${invString.join(', ')}`,
+                        truck: '',
+                        team: ''
+                    });
+                } else {
+                    setCurrentEvent({ id: 'evt_' + Date.now(), orderId: null, title: 'אירוע חדש', date: defaultDate, time: '09:00', address: '', details: '', truck: '', team: '' });
+                }
+                setIsEventModalOpen(true);
+            };
+
+            // --- CALENDAR RENDERER ---
+            const renderCalendar = () => {
+                const year = currentMonthDate.getFullYear();
+                const month = currentMonthDate.getMonth();
+                
+                const firstDayIndex = new Date(year, month, 1).getDay(); 
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                
+                const blanks = Array(firstDayIndex).fill(null);
+                const days = Array.from({length: daysInMonth}, (_, i) => i + 1);
+                const totalCells = [...blanks, ...days];
+
+                return (
+                    <div className="bg-white p-6 rounded-xl shadow border border-gray-200">
+                        <div className="flex justify-between items-center mb-6">
+                            <button onClick={() => setCurrentMonthDate(new Date(year, month - 1, 1))} className="p-2 bg-gray-100 rounded hover:bg-gray-200 text-brand-dark font-bold">❮</button>
+                            <h3 className="text-2xl font-bold text-brand-dark">
+                                {dict.monthNames[month]} {year}
+                            </h3>
+                            <button onClick={() => setCurrentMonthDate(new Date(year, month + 1, 1))} className="p-2 bg-gray-100 rounded hover:bg-gray-200 text-brand-dark font-bold">❯</button>
+                        </div>
+
+                        <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center text-sm font-bold text-gray-600 mb-2">
+                            {dict.dayNames.map(day => <div key={day}>{day}</div>)}
+                        </div>
+                        <div className="grid grid-cols-7 gap-1 sm:gap-2">
+                            {totalCells.map((dayNum, idx) => {
+                                if (!dayNum) return <div key={idx} className="bg-gray-50 rounded-lg min-h-[80px]"></div>;
+                                
+                                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                                const dayEvents = events.filter(e => e.date === dateStr);
+                                const isToday = new Date().toISOString().split('T')[0] === dateStr;
+
+                                return (
+                                    <div 
+                                        key={idx} 
+                                        onClick={(e) => {
+                                            if(e.target === e.currentTarget || e.target.className.includes('day-num')) {
+                                                openEventModal(null, null, dateStr);
+                                            }
+                                        }}
+                                        className={`border rounded-lg min-h-[100px] p-1 flex flex-col bg-white hover:border-brand-accent transition cursor-pointer ${isToday ? 'border-blue-500 ring-1 ring-blue-500' : 'border-gray-200'}`}
+                                    >
+                                        <div className="day-num text-left rtl:text-right text-xs font-bold text-gray-500 p-1 pointer-events-none">{dayNum}</div>
+                                        <div className="flex-1 space-y-1 overflow-y-auto hide-scrollbar mt-1">
+                                            {dayEvents.map(evt => (
+                                                <div 
+                                                    key={evt.id} 
+                                                    onClick={(e) => { e.stopPropagation(); openEventModal(null, evt); }}
+                                                    className={`text-[10px] p-1.5 rounded cursor-pointer shadow-sm transition text-right ${evt.orderId ? 'bg-brand-dark text-white hover:bg-brand-accent' : 'bg-orange-100 text-orange-900 border border-orange-200 hover:bg-orange-200'}`}
+                                                    title={`${evt.time} - ${evt.title}`}
+                                                >
+                                                    <b>{evt.time}</b> {evt.title}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                );
+            };
+
+            // --- EVENT MODAL ---
+            const renderEventModal = () => {
+                if(!isEventModalOpen || !currentEvent) return null;
+                return (
+                    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
+                        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
+                            <h3 className="text-xl font-bold text-brand-dark border-b pb-3 mb-4">שיבוץ ועריכת אירוע ביומן</h3>
+                            
+                            <div className="space-y-4 text-right">
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">כותרת האירוע / שם הלקוח</label>
+                                    <input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-bold text-right" value={currentEvent.title} onChange={e => setCurrentEvent({...currentEvent, title: e.target.value})} />
+                                </div>
+                                <div className="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-semibold text-gray-700 mb-1">תאריך</label>
+                                        <input type="date" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white" value={currentEvent.date} onChange={e => setCurrentEvent({...currentEvent, date: e.target.value})} />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-semibold text-gray-700 mb-1">שעת התחלה</label>
+                                        <input type="time" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white" value={currentEvent.time} onChange={e => setCurrentEvent({...currentEvent, time: e.target.value})} />
+                                    </div>
+                                </div>
+                                
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">משאיות משויכות</label>
+                                    <select className="w-full p-3 border rounded-lg bg-white" value={currentEvent.truck || ''} onChange={e => setCurrentEvent({...currentEvent, truck: e.target.value})}>
+                                        <option value="">בחר משאית לשיבוץ...</option>
+                                        {trucks.map(t => <option key={t.id} value={`${t.model} (${t.plate})`}>{t.model} ({t.plate})</option>)}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">אנשי צוות משויכים</label>
+                                    <select className="w-full p-3 border rounded-lg bg-white" value={currentEvent.team || ''} onChange={e => setCurrentEvent({...currentEvent, team: e.target.value})}>
+                                        <option value="">בחר איש צוות...</option>
+                                        {teams.map(s => <option key={s.id} value={`${s.name} (${s.role})`}>{s.name} - {s.role}</option>)}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">כתובות (מקור ויעד)</label>
+                                    <textarea className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white min-h-[60px] text-right" value={currentEvent.address} onChange={e => setCurrentEvent({...currentEvent, address: e.target.value})} />
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">פרטים והערות (תכולה, מחיר)</label>
+                                    <textarea className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white min-h-[120px] text-right" value={currentEvent.details} onChange={e => setCurrentEvent({...currentEvent, details: e.target.value})} />
+                                </div>
+                            </div>
+
+                            <div className="flex justify-between items-center mt-8 pt-4 border-t">
+                                <button onClick={async () => {
+                                    if(confirm("למחוק אירוע זה מהיומן?")) {
+                                        if (isCloudMode && user) {
+                                            await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('events').doc(currentEvent.id).delete();
+                                        } else {
+                                            const localEvents = JSON.parse(localStorage.getItem('moving_events') || '[]');
+                                            const filtered = localEvents.filter(e => e.id !== currentEvent.id);
+                                            localStorage.setItem('moving_events', JSON.stringify(filtered));
+                                            setEvents(filtered);
+                                        }
+                                        setIsEventModalOpen(false);
+                                    }
+                                }} className="text-red-500 font-bold hover:underline text-sm">מחק אירוע 🗑️</button>
+                                <div className="flex space-x-3 space-x-reverse">
+                                    <button onClick={() => setIsEventModalOpen(false)} className="px-5 py-2.5 rounded-lg font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 transition">ביטול</button>
+                                    <button onClick={saveCalendarEvent} className="px-6 py-2.5 rounded-lg font-bold text-white bg-green-600 hover:bg-green-700 shadow-md transition">שמור אירוע</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                );
+            };
+
+            const renderAdminLogin = () => (
+                <div className="flex flex-col items-center justify-center space-y-6 pt-16 animate-fade-in max-w-md mx-auto px-4 text-right">
+                    <TnaLogo size="small" />
+                    <h2 className="text-2xl font-bold text-gray-800">
+                        {authMode === 'login' ? 'כניסת מורשה - לוח ניהול' : 'יצירת משתמש חדש'}
+                    </h2>
+                    
+                    <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-xl border border-gray-100 w-full space-y-5">
+                        {authError && <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm font-bold text-center border border-red-200">{authError}</div>}
+                        
+                        {authMode === 'register' && (
+                            <>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">שם מלא</label>
+                                    <input type="text" placeholder="ישראל ישראלי" className="w-full p-3 border rounded-xl focus:ring-2 focus:ring-brand-dark outline-none bg-gray-50 text-right" value={authName} onChange={e => setAuthName(e.target.value)} />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1">טלפון נייד</label>
+                                    <input type="tel" placeholder="050-0000000" className="w-full p-3 border rounded-xl focus:ring-2 focus:ring-brand-dark outline-none bg-gray-50 text-right" value={authPhone} onChange={e => setAuthPhone(e.target.value)} />
+                                </div>
+                            </>
+                        )}
+                        
+                        <div>
+                            <label className="block text-sm font-semibold text-gray-700 mb-1">אימייל</label>
+                            <input type="email" placeholder="email@example.com" className="w-full p-3 border rounded-xl focus:ring-2 focus:ring-brand-dark outline-none bg-gray-50 text-left" dir="ltr" value={authEmail} onChange={e => setAuthEmail(e.target.value)} />
+                        </div>
+                        <div>
+                            <label className="block text-sm font-semibold text-gray-700 mb-1">סיסמה</label>
+                            <input type="password" placeholder="********" className="w-full p-3 border rounded-xl focus:ring-2 focus:ring-brand-dark outline-none bg-gray-50 text-left" dir="ltr" value={authPassword} onChange={e => setAuthPassword(e.target.value)} onKeyDown={e => e.key === 'Enter' && (authMode==='login' ? handleLoginSubmit() : handleRegisterSubmit())} />
+                        </div>
+
+                        <button onClick={authMode === 'login' ? handleLoginSubmit : handleRegisterSubmit} className="w-full bg-brand-dark text-white py-4 mt-4 rounded-xl font-bold hover:bg-brand-dark/95 transition shadow-lg text-lg">
+                            {authMode === 'login' ? 'התחבר למערכת' : 'צור משתמש והירשם'}
+                        </button>
+                    </div>
+
+                    <div className="flex flex-col items-center space-y-4 text-sm text-gray-600 font-medium">
+                        {authMode === 'login' ? (
+                            <p>אין לך חשבון? <button onClick={() => {setAuthMode('register'); setAuthError('');}} className="font-bold text-brand-accent hover:text-brand-dark transition">הירשם כעת</button></p>
+                        ) : (
+                            <p>כבר יש לך חשבון? <button onClick={() => {setAuthMode('login'); setAuthError('');}} className="font-bold text-brand-accent hover:text-brand-dark transition">התחבר כאן</button></p>
+                        )}
+                    </div>
+                </div>
+            );
+
+            const renderAdminDash = () => {
+                return (
+                    <div className="max-w-6xl mx-auto pt-8 px-4 animate-fade-in pb-24 text-right">
+                        <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-white p-6 rounded-2xl shadow border mb-6 gap-4">
+                            <div className="flex items-center space-x-4 space-x-reverse">
+                                <TnaLogo size="small" />
+                                <div>
+                                    <h2 className="text-2xl font-black text-brand-dark">{bizName} - לוח ניהול</h2>
+                                    <p className="text-xs text-gray-500">מצב סנכרון: {isCloudMode ? 'ענן פעיל 🌐' : 'מקומי 💾'}</p>
+                                </div>
+                            </div>
+                            <div className="flex space-x-2 space-x-reverse w-full md:w-auto">
+                                <button onClick={handleSaveChanges} className="flex-1 md:flex-none px-5 py-2.5 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl shadow transition">שמור שינויים 💾</button>
+                                <button onClick={handleLogout} className="px-4 py-2.5 bg-red-50 text-red-600 hover:bg-red-100 rounded-xl font-bold transition">התנתק 🚪</button>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5 mb-6 border-b pb-3">
+                            {[
+                                { id: 'new_order', label: 'הזמנה חדשה', icon: '📝' },
+                                { id: 'orders', label: 'הזמנות לקוחות', icon: '📥' },
+                                { id: 'calendar', label: 'יומן הובלות', icon: '📅' },
+                                { id: 'teams', label: 'צוותים ומשאיות', icon: '🚚' },
+                                { id: 'treatments', label: 'מעקב טיפולים', icon: '🛠️' },
+                                { id: 'invoices', label: 'חשבוניות וקבלות', icon: '📑' },
+                                { id: 'inventory', label: 'ניהול מלאי', icon: '📦' },
+                                { id: 'pricing', label: 'תעריפים', icon: '₪' },
+                                { id: 'settings', label: 'הגדרות', icon: '⚙️' }
+                            ].map(tab => (
+                                <button 
+                                    key={tab.id} 
+                                    onClick={() => setAdminTab(tab.id)} 
+                                    className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${adminTab === tab.id ? 'bg-brand-dark text-white shadow-md' : 'bg-white border text-gray-700 hover:bg-gray-50'}`}
+                                >
+                                    <span>{tab.icon}</span>
+                                    <span>{tab.label}</span>
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* SUB TABS CONTENT */}
+                        {adminTab === 'new_order' && (
+                            <div className="animate-fade-in">
+                                {renderCustomerFlow()}
+                            </div>
+                        )}
+
+                        {adminTab === 'orders' && (
+                            <div className="space-y-4 animate-fade-in">
+                                {orders.length === 0 ? <p className="text-gray-500 bg-white p-8 text-center rounded-xl border font-bold">אין עדיין הזמנות במערכת.</p> : null}
+                                {orders.slice().reverse().map((order, idx) => {
+                                    const totals = calculateOrderTotals(order);
+                                    const isScheduled = events.some(e => e.orderId === order.id);
+                                    const origAddr = formatAddress(order.originCity, order.originStreet, order.originHouse, order.originApt, order.originEntrance);
+                                    const destAddr = formatAddress(order.destCity, order.destStreet, order.destHouse, order.destApt, order.destEntrance);
+
+                                    return (
+                                        <div key={order.id || idx} className="bg-white p-6 rounded-xl shadow border border-gray-200 relative overflow-hidden">
+                                            {isScheduled && <span className="absolute top-0 right-0 bg-brand-accent text-white text-xs font-black px-4 py-1.5 rounded-br-xl shadow-sm">שיבוץ ביומן קיים</span>}
+                                            <div className="flex flex-col md:flex-row justify-between gap-4">
+                                                <div className="space-y-2">
+                                                    <span className="text-xs bg-brand-light text-brand-dark font-extrabold px-2.5 py-1 rounded-full uppercase">{order.dateSubmitted || order.date}</span>
+                                                    <h3 className="font-extrabold text-xl text-brand-dark mt-2">
+                                                        {order.customerName} ({order.customerPhone})
+                                                    </h3>
+                                                    <p className="font-bold text-gray-800 mt-1">{origAddr} ➔ {destAddr}</p>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm text-gray-600 mt-2">
+                                                        <p>🏡 <b>מקור:</b> קומה {order.floor} • {order.elevator ? 'יש' : 'אין'} מעלית | שביל גישה: {order.pathType === 'paved' ? 'סלול' : 'לא סלול'} | מרחק: {order.pathDistance === 'other' ? order.pathDistanceOther : order.pathDistance}m</p>
+                                                        <p>🏢 <b>יעד:</b> קומה {order.destFloor} • {order.destElevator ? 'יש' : 'אין'} מעלית | שביל גישה: {order.destPathType === 'paved' ? 'סלול' : 'לא סלול'} | מרחק: {order.destPathDistance === 'other' ? order.destPathDistanceOther : order.destPathDistance}m</p>
+                                                        <p>📦 <b>{dict.cartonsCountLabel}:</b> {order.boxQuantity || 0}</p>
+                                                    </div>
+                                                </div>
+                                                <div className="flex flex-col gap-3 w-full md:w-auto">
+                                                    <div className="bg-green-50 p-4 rounded-xl border border-green-200 text-right min-w-[200px]" dir="ltr">
+                                                        <div className="text-xs text-gray-500 space-y-1 mb-2 text-left">
+                                                            <div>{dict.totalCbm}: <b className="text-gray-800">{totals.cbm}</b></div>
+                                                            <div>{dict.baseVolumeCost}: <b className="text-gray-800">₪{totals.baseCost}</b></div>
+                                                            {Number(totals.assemblyCost) > 0 && <div>{dict.assemblySurchargeCost}: <b className="text-gray-800">₪{totals.assemblyCost}</b></div>}
+                                                            {Number(totals.elevatorCost) > 0 && <div>{dict.elevatorSurchargeCost}: <b className="text-gray-800">₪{totals.elevatorCost}</b></div>}
+                                                            {Number(totals.pathCost) > 0 && <div>{dict.pathSurchargeCost}: <b className="text-gray-800">₪{totals.pathCost}</b></div>}
+                                                            {Number(totals.distanceCost) > 0 && <div>{dict.distanceSurchargeCost}: <b className="text-gray-800">₪{totals.distanceCost}</b></div>}
+                                                        </div>
+                                                        <div className="border-t pt-2 text-left">
+                                                            <span className="text-xs text-green-700 block font-semibold">{dict.totalPriceCalculated}</span>
+                                                            <span className="text-2xl text-green-700 font-extrabold">₪{totals.price}</span>
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex gap-2">
+                                                        <button onClick={() => openEventModal(order)} className={`flex-1 py-2.5 rounded-lg font-bold shadow-sm transition flex items-center justify-center bg-brand-accent text-white hover:bg-brand-dark`}>
+                                                            📅 {dict.addToCalendar}
+                                                        </button>
+                                                        <button onClick={async () => {
+                                                            if(confirm("למחוק הזמנה זו?")) {
+                                                                if (isCloudMode && user) {
+                                                                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('orders').doc(order.id).delete();
+                                                                } else {
+                                                                    const local = JSON.parse(localStorage.getItem('moving_orders') || '[]');
+                                                                    const filtered = local.filter(o => o.id !== order.id);
+                                                                    localStorage.setItem('moving_orders', JSON.stringify(filtered));
+                                                                    setOrders(filtered);
+                                                                }
+                                                            }
+                                                        }} className="px-3 bg-red-50 text-red-500 border border-red-200 rounded-lg hover:bg-red-100 font-bold">🗑️</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div className="bg-gray-50 p-4 rounded-lg mt-4 text-right">
+                                                <h4 className="font-bold text-sm text-gray-700 mb-2 uppercase tracking-wider">פירוט פריטי הובלה</h4>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {Object.entries(order.itemsCount || {}).map(([id, qty]) => {
+                                                        if(qty > 0) {
+                                                            const item = inventory.find(i => i.id === id);
+                                                            const needsAssm = order.itemsAssembly && order.itemsAssembly[id];
+                                                            return (
+                                                                <span key={id} className="inline-flex items-center bg-white border border-gray-200 px-3 py-1.5 rounded-lg text-sm text-gray-800 shadow-sm">
+                                                                    <b className="text-brand-dark mr-1.5 ml-1.5">{qty}x</b> 
+                                                                    {item ? item.nameHe : id} 
+                                                                    {needsAssm ? ' (🛠️ ' + dict.assemblyLabel + ')' : ''}
+                                                                </span>
+                                                            );
+                                                        }
+                                                        return null;
+                                                    })}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {adminTab === 'calendar' && renderCalendar()}
+
+                        {/* --- TEAMS & TRUCKS TAB --- */}
+                        {adminTab === 'teams' && (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fade-in">
+                                <div className="bg-white p-6 rounded-xl border shadow space-y-4">
+                                    <h3 className="text-lg font-bold text-brand-dark border-b pb-2">🚚 ניהול צי משאיות</h3>
+                                    <div className="flex gap-2">
+                                        <input type="text" id="truckPlate" placeholder="מספר רישוי/משאית" className="flex-grow p-2.5 border rounded-lg text-right" />
+                                        <input type="text" id="truckModel" placeholder="סוג/מודל (למשל: איסוזו)" className="flex-grow p-2.5 border rounded-lg text-right" />
+                                        <button onClick={async () => {
+                                            const plate = document.getElementById('truckPlate').value;
+                                            const model = document.getElementById('truckModel').value;
+                                            if(!plate || !model) return;
+                                            if (isCloudMode && user) {
+                                                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('trucks').add({ plate, model });
+                                            } else {
+                                                const local = JSON.parse(localStorage.getItem('moving_trucks') || '[]');
+                                                local.push({ id: 'tr_' + Date.now(), plate, model });
+                                                localStorage.setItem('moving_trucks', JSON.stringify(local));
+                                                setTrucks(local);
+                                            }
+                                            document.getElementById('truckPlate').value = ''; document.getElementById('truckModel').value = '';
+                                        }} className="bg-brand-dark text-white px-4 py-2 rounded-lg font-bold">הוסף</button>
+                                    </div>
+                                    <ul className="space-y-2 max-h-60 overflow-y-auto">
+                                        {trucks.map(t => (
+                                            <li key={t.id} className="flex justify-between items-center bg-gray-50 p-2.5 rounded border text-sm">
+                                                <span>🚛 {t.model} ({t.plate})</span>
+                                                <button onClick={async () => {
+                                                    if (isCloudMode && user) {
+                                                        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('trucks').doc(t.id).delete();
+                                                    } else {
+                                                        const local = trucks.filter(item => item.id !== t.id);
+                                                        localStorage.setItem('moving_trucks', JSON.stringify(local));
+                                                        setTrucks(local);
+                                                    }
+                                                }} className="text-red-500 hover:text-red-700">מחק 🗑️</button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                                <div className="bg-white p-6 rounded-xl border shadow space-y-4">
+                                    <h3 className="text-lg font-bold text-brand-dark border-b pb-2">👥 ניהול צוות עובדים</h3>
+                                    <div className="flex gap-2">
+                                        <input type="text" id="staffName" placeholder="שם מלא" className="flex-grow p-2.5 border rounded-lg text-right" />
+                                        <select id="staffRole" className="p-2.5 border rounded-lg bg-white">
+                                            <option value="נהג">נהג משאית</option>
+                                            <option value="סבל">סבל מקצועי</option>
+                                            <option value="אורז">אורז</option>
+                                        </select>
+                                        <button onClick={async () => {
+                                            const name = document.getElementById('staffName').value;
+                                            const role = document.getElementById('staffRole').value;
+                                            if(!name) return;
+                                            if (isCloudMode && user) {
+                                                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('teams').add({ name, role });
+                                            } else {
+                                                const local = JSON.parse(localStorage.getItem('moving_teams') || '[]');
+                                                local.push({ id: 'tm_' + Date.now(), name, role });
+                                                localStorage.setItem('moving_teams', JSON.stringify(local));
+                                                setTeams(local);
+                                            }
+                                            document.getElementById('staffName').value = '';
+                                        }} className="bg-brand-dark text-white px-4 py-2 rounded-lg font-bold">הוסף</button>
+                                    </div>
+                                    <ul className="space-y-2 max-h-60 overflow-y-auto">
+                                        {teams.map(s => (
+                                            <li key={s.id} className="flex justify-between items-center bg-gray-50 p-2.5 rounded border text-sm">
+                                                <span>👤 {s.name} ({s.role})</span>
+                                                <button onClick={async () => {
+                                                    if (isCloudMode && user) {
+                                                        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('teams').doc(s.id).delete();
+                                                    } else {
+                                                        const local = teams.filter(item => item.id !== s.id);
+                                                        localStorage.setItem('moving_teams', JSON.stringify(local));
+                                                        setTeams(local);
+                                                    }
+                                                }} className="text-red-500 hover:text-red-700">מחק 🗑️</button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </div>
+                            </div>
+                        )}
+
+                        {adminTab === 'treatments' && (
+                            <div className="bg-white p-6 rounded-xl border shadow space-y-6 animate-fade-in text-right">
+                                <h3 className="text-xl font-bold text-brand-dark border-b pb-2">🛠️ מעקב טיפול וטסטים למשאיות</h3>
+                                <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-right">
+                                    <div>
+                                        <label className="block text-xs font-bold text-gray-500 mb-1">משאית</label>
+                                        <select id="treatTruck" className="p-3 border rounded-lg bg-white w-full">
+                                            {trucks.map(t => <option key={t.id} value={`${t.model} (${t.plate})`}>{t.model} ({t.plate})</option>)}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-gray-500 mb-1">סוג טיפול</label>
+                                        <input type="text" id="treatType" placeholder="טסט, ביטוח, וכו'" className="p-3 border rounded-lg w-full text-right" />
+                                    </div>
+                                    <div>
+                                        <label className="block text-xs font-bold text-gray-500 mb-1">תאריך טיפול</label>
+                                        <input type="date" id="treatDate" className="p-3 border rounded-lg w-full" />
+                                    </div>
+                                    <div className="flex items-end">
+                                        <button onClick={async () => {
+                                            const truck = document.getElementById('treatTruck').value;
+                                            const type = document.getElementById('treatType').value;
+                                            const date = document.getElementById('treatDate').value;
+                                            if(!truck || !type || !date) return;
+                                            if (isCloudMode && user) {
+                                                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('treatments').add({ truck, type, date });
+                                            } else {
+                                                const local = JSON.parse(localStorage.getItem('moving_treatments') || '[]');
+                                                local.push({ id: 'trt_' + Date.now(), truck, type, date });
+                                                localStorage.setItem('moving_treatments', JSON.stringify(local));
+                                                setTreatments(local);
+                                            }
+                                            document.getElementById('treatType').value = ''; document.getElementById('treatDate').value = '';
+                                        }} className="bg-brand-dark text-white py-3 rounded-lg font-bold w-full font-black">הוסף תזכורת</button>
+                                    </div>
+                                </div>
+                                <div className="space-y-3">
+                                    <h4 className="font-bold text-gray-700">טיפולים קרובים והתראות:</h4>
+                                    {treatments.map(t => {
+                                        const daysLeft = Math.ceil((new Date(t.date) - new Date()) / (1000 * 60 * 60 * 24));
+                                        const isUrgent = daysLeft <= 30;
+                                        return (
+                                            <div key={t.id} className={`p-4 rounded-xl border flex justify-between items-center ${isUrgent ? 'bg-red-50 border-red-200 animate-pulse' : 'bg-gray-50 border-gray-200'}`}>
+                                                <div>
+                                                    <p className="font-black text-brand-dark">🚛 {t.truck} - {t.type}</p>
+                                                    <p className="text-xs text-gray-500 mt-1">תאריך יעד: {t.date} | {daysLeft > 0 ? `נותרו עוד ${daysLeft} ימים` : 'עבר זמן הטיפול!'}</p>
+                                                </div>
+                                                <div className="flex items-center space-x-3 space-x-reverse">
+                                                    {isUrgent && <span className="bg-red-600 text-white font-black text-xs px-2.5 py-1 rounded">⚠️ התראה דחופה!</span>}
+                                                    <button onClick={async () => {
+                                                        if (isCloudMode && user) {
+                                                            await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('treatments').doc(t.id).delete();
+                                                        } else {
+                                                            const local = treatments.filter(item => item.id !== t.id);
+                                                            localStorage.setItem('moving_treatments', JSON.stringify(local));
+                                                            setTreatments(local);
+                                                        }
+                                                    }} className="text-red-500 font-bold hover:underline">מחק 🗑️</button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        {adminTab === 'invoices' && (
+                            <div className="bg-white p-6 rounded-xl border shadow space-y-6 animate-fade-in text-right">
+                                <div className="flex justify-between items-center border-b pb-2">
+                                    <h3 className="text-xl font-bold text-brand-dark">📑 מערכת הפקת חשבוניות ודרישות תשלום</h3>
+                                    <button onClick={async () => {
+                                        const invNum = `INV-${Date.now().toString().slice(-5)}`;
+                                        const customer = prompt("שם הלקוח לחשבונית:");
+                                        const amount = prompt("סכום כולל לתשלום (₪):");
+                                        if(!customer || !amount) return;
+                                        if (isCloudMode && user) {
+                                            await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('invoices').add({ invNum, customer, amount: Number(amount), date: new Date().toLocaleDateString() });
+                                        } else {
+                                            const local = JSON.parse(localStorage.getItem('moving_invoices') || '[]');
+                                            local.push({ id: 'inv_' + Date.now(), invNum, customer, amount: Number(amount), date: new Date().toLocaleDateString() });
+                                            localStorage.setItem('moving_invoices', JSON.stringify(local));
+                                            setInvoices(local);
+                                        }
+                                    }} className="bg-brand-dark text-white px-5 py-2 rounded-xl font-bold text-xs">הפק חשבונית חדשה</button>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    {invoices.map(inv => (
+                                        <div key={inv.id} className="p-4 bg-gray-50 border rounded-xl space-y-3">
+                                            <div className="flex justify-between items-start">
+                                                <div>
+                                                    <span className="text-xs font-bold bg-brand-light text-brand-dark px-2 py-0.5 rounded">{inv.invNum}</span>
+                                                    <h4 className="font-extrabold text-gray-800 mt-2">לקוח: {inv.customer}</h4>
+                                                    <p className="text-xs text-gray-500 mt-1">תאריך: {inv.date}</p>
+                                                </div>
+                                                <span className="text-xl font-black text-green-700">₪{inv.amount}</span>
+                                            </div>
+                                            <div className="flex gap-2">
+                                                <button onClick={() => {
+                                                    const pArea = document.getElementById(`inv-print-${inv.id}`);
+                                                    pArea.classList.remove('hidden'); window.print(); pArea.classList.add('hidden');
+                                                }} className="flex-1 py-1.5 bg-gray-800 text-white font-bold rounded text-xs">🖨️ הדפס חשבונית מס</button>
+                                                <button onClick={async () => {
+                                                    if (isCloudMode && user) {
+                                                        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('invoices').doc(inv.id).delete();
+                                                    } else {
+                                                        const local = invoices.filter(item => item.id !== inv.id);
+                                                        localStorage.setItem('moving_invoices', JSON.stringify(local));
+                                                        setInvoices(local);
+                                                    }
+                                                }} className="px-3 bg-red-50 text-red-500 rounded border border-red-200">🗑️</button>
+                                            </div>
+                                            <div id={`inv-print-${inv.id}`} className="hidden bg-white p-12 text-right text-gray-800 text-sm space-y-6">
+                                                <div className="flex justify-between items-start border-b-2 pb-4">
+                                                    <div>
+                                                        <h2 className="text-2xl font-black text-brand-dark">{bizName}</h2>
+                                                        <p className="text-xs text-gray-500">עוסק מורשה: {bizHp} | {bizPhone}</p>
+                                                        <p className="text-xs text-gray-500">{bizAddress}</p>
+                                                    </div>
+                                                    <div className="text-left" dir="ltr">
+                                                        <h3 className="text-xl font-bold">חשבונית מס / קבלה</h3>
+                                                        <p className="text-xs font-bold text-gray-400 mt-1">מספר: {inv.invNum}</p>
+                                                        <p className="text-xs text-gray-400">תאריך: {inv.date}</p>
+                                                    </div>
+                                                </div>
+                                                <div><p><b>לכבוד:</b> {inv.customer}</p><p><b>תיאור השירות:</b> שירותי הובלה, אריזה, פירוק והרכבה לפי הזמנה.</p></div>
+                                                <table className="w-full border-collapse border mt-6">
+                                                    <thead><tr className="bg-gray-100 font-bold"><th className="border p-2">תיאור השירות</th><th className="border p-2 text-center">סה"כ (₪)</th></tr></thead>
+                                                    <tbody><tr><td className="border p-2">עבודת הובלה מלאה לפי סיכום</td><td className="border p-2 text-center font-bold">₪{inv.amount}</td></tr></tbody>
+                                                </table>
+                                                <div className="flex justify-end pt-6">
+                                                    <div className="text-left" dir="ltr">
+                                                        <p><b>סה"כ לפני מע"מ:</b> ₪{(inv.amount * 0.83).toFixed(2)}</p>
+                                                        <p><b>מע"מ (17%):</b> ₪{(inv.amount * 0.17).toFixed(2)}</p>
+                                                        <p className="text-lg font-black text-green-700"><b>סה"כ לתשלום כולל מע"מ:</b> ₪{inv.amount}</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {adminTab === 'inventory' && (
+                            <div className="space-y-6 animate-fade-in text-right">
+                                <div className="bg-white p-6 rounded-xl shadow border border-gray-200">
+                                    <h3 className="text-xl font-bold border-b pb-3 mb-4 text-gray-800">{dict.addNewItem}</h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                                        <div>
+                                            <label className="block text-sm font-semibold text-gray-700 mb-1">{dict.itemNameEn}</label>
+                                            <input type="text" className="w-full p-3 border rounded focus:ring-2 focus:ring-brand-dark outline-none bg-white text-right" value={newItem.nameEn} onChange={e => setNewItem({...newItem, nameEn: e.target.value})} />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-semibold text-gray-700 mb-1">{dict.itemNameHe}</label>
+                                            <input type="text" className="w-full p-3 border rounded text-right focus:ring-2 focus:ring-brand-dark outline-none bg-white" dir="rtl" value={newItem.nameHe} onChange={e => setNewItem({...newItem, nameHe: e.target.value})} />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-semibold text-gray-700 mb-1">{dict.category}</label>
+                                            <select className="w-full p-3 border rounded focus:ring-2 focus:ring-brand-dark outline-none bg-white font-bold text-right" value={newItem.category} onChange={e => setNewItem({...newItem, category: e.target.value})}>
+                                                <option value="Living Room">סלון</option><option value="Bedroom">חדר שינה</option><option value="Kitchen">מטבח</option>
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-semibold text-gray-700 mb-1">{dict.volumeCbm}</label>
+                                            <input type="number" step="0.1" className="w-full p-3 border rounded focus:ring-2 focus:ring-brand-dark outline-none bg-white text-right" value={newItem.volume} onChange={e => setNewItem({...newItem, volume: e.target.value})} />
+                                        </div>
+                                    </div>
+                                    <button onClick={handleAddItem} className="mt-4 bg-brand-dark text-white font-bold py-3 px-6 rounded-lg shadow hover:bg-brand-dark/95 transition">{dict.addItemBtn}</button>
+                                </div>
+                                <div className="bg-white p-6 rounded-xl shadow border border-gray-200">
+                                    <h4 className="font-extrabold text-lg text-gray-800 mb-4 border-b pb-2">עריכת פריטי מלאי קיימים ({inventory.length} פריטים)</h4>
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-right border-collapse text-sm">
+                                            <thead><tr className="bg-gray-100 text-gray-700 uppercase tracking-wider text-xs border-b"><th className="p-3">{dict.itemNameEn}</th><th className="p-3 text-right">{dict.itemNameHe}</th><th className="p-3">{dict.category}</th><th className="p-3">{dict.volumeCbm}</th><th className="p-3 text-center">פעולות</th></tr></thead>
+                                            <tbody>
+                                                {inventory.map(item => (
+                                                    <tr key={item.id} className="border-b hover:bg-gray-50/50">
+                                                        <td className="p-2"><input type="text" className="p-1.5 border rounded w-full text-sm bg-white text-right" value={item.nameEn} onChange={e => handleUpdateItem(item.id, 'nameEn', e.target.value)} /></td>
+                                                        <td className="p-2" dir="rtl"><input type="text" className="p-1.5 border rounded w-full text-sm text-right bg-white" value={item.nameHe} onChange={e => handleUpdateItem(item.id, 'nameHe', e.target.value)} /></td>
+                                                        <td className="p-2"><select className="p-1.5 border rounded w-full text-sm bg-white font-bold text-right" value={item.category} onChange={e => handleUpdateItem(item.id, 'category', e.target.value)}><option value="Living Room">סלון</option><option value="Bedroom">חדר שינה</option><option value="Kitchen">מטבח</option></select></td>
+                                                        <td className="p-2"><input type="number" step="0.01" className="p-1.5 border rounded w-full text-sm bg-white text-right" value={item.volume} onChange={e => handleUpdateItem(item.id, 'volume', e.target.value)} /></td>
+                                                        <td className="p-2 text-center"><button onClick={() => handleDeleteItem(item.id)} className="bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded-lg text-xs font-bold transition">{dict.deleteItem}</button></td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {adminTab === 'pricing' && (
+                            <div className="bg-white p-6 rounded-xl shadow border border-gray-200 animate-fade-in text-right">
+                                <h3 className="text-xl font-bold border-b pb-3 mb-6 text-gray-800">{dict.pricingConfigTitle}</h3>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div className="space-y-4">
+                                        <div><label className="block text-sm font-semibold text-gray-700 mb-1">{dict.basePriceLabel}</label><input type="number" className="w-full p-3 border rounded font-bold text-brand-dark bg-white text-right" value={pricePerCbm} onChange={e => setPricePerCbm(Number(e.target.value))} /></div>
+                                        <div><label className="block text-sm font-semibold text-gray-700 mb-1">{dict.singleBoxVolumeLabel}</label><input type="number" step="0.01" className="w-full p-3 border rounded bg-white text-right" value={boxVolume} onChange={e => setBoxVolume(Number(e.target.value))} /></div>
+                                        <div><label className="block text-sm font-semibold text-gray-700 mb-1">{dict.assemblyFeeLabel}</label><input type="number" className="w-full p-3 border rounded bg-white text-right" value={assemblyFee} onChange={e => setAssemblyFee(Number(e.target.value))} /></div>
+                                        <div><label className="block text-sm font-semibold text-gray-700 mb-1">{dict.noElevatorFeeLabel}</label><input type="number" className="w-full p-3 border rounded bg-white text-right" value={noElevatorFee} onChange={e => setNoElevatorFee(Number(e.target.value))} /></div>
+                                    </div>
+                                    <div className="space-y-4 border-t pt-6 md:border-t-0 md:pt-0">
+                                        <div><label className="block text-sm font-semibold text-gray-700 mb-1">{dict.unpavedPathFeeLabel}</label><input type="number" className="w-full p-3 border rounded bg-white text-right" value={unpavedPathFee} onChange={e => setUnpavedPathFee(Number(e.target.value))} /></div>
+                                        <div><label className="block text-sm font-semibold text-gray-700 mb-1">{dict.mediumDistFeeLabel}</label><input type="number" className="w-full p-3 border rounded bg-white text-right" value={mediumDistanceFee} onChange={e => setMediumDistanceFee(Number(e.target.value))} /></div>
+                                        <div><label className="block text-sm font-semibold text-gray-700 mb-1">{dict.longDistFeeLabel}</label><input type="number" className="w-full p-3 border rounded bg-white text-right" value={longDistanceFee} onChange={e => setLongDistanceFee(Number(e.target.value))} /></div>
+                                    </div>
+                                </div>
+                                <button onClick={handleSaveChanges} className="mt-8 bg-brand-dark hover:bg-brand-dark/95 text-white font-bold py-3.5 px-8 rounded-lg shadow-md transition">שמור את התעריפים</button>
+                            </div>
+                        )}
+
+                        {adminTab === 'settings' && (
+                            <div className="bg-white p-6 rounded-xl shadow border border-gray-200 animate-fade-in space-y-4 text-right">
+                                <h3 className="text-xl font-bold border-b pb-3 mb-4 text-gray-800">⚙️ הגדרות העסק ופרטי חברה</h3>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div><label className="block text-sm font-semibold text-gray-700 mb-1">שם העסק הרשמי</label><input type="text" className="w-full p-3 border rounded bg-white font-bold text-brand-dark text-right" value={bizName} onChange={e => setBizName(e.target.value)} /></div>
+                                    <div><label className="block text-sm font-semibold text-gray-700 mb-1">מספר ח.פ / עוסק מורשה</label><input type="text" className="w-full p-3 border rounded bg-white text-right" value={bizHp} onChange={e => setBizHp(e.target.value)} /></div>
+                                    <div><label className="block text-sm font-semibold text-gray-700 mb-1">טלפון ליצירת קשר ושליחה</label><input type="text" className="w-full p-3 border rounded bg-white text-right" value={bizPhone} onChange={e => setBizPhone(e.target.value)} /></div>
+                                    <div><label className="block text-sm font-semibold text-gray-700 mb-1">כתובת אימייל</label><input type="email" className="w-full p-3 border rounded bg-white text-left" value={bizEmail} onChange={e => setBizEmail(e.target.value)} /></div>
+                                    <div className="sm:col-span-2"><label className="block text-sm font-semibold text-gray-700 mb-1">כתובת העסק הפיזית</label><input type="text" className="w-full p-3 border rounded bg-white text-right" value={bizAddress} onChange={e => setBizAddress(e.target.value)} /></div>
+                                </div>
+                                <button onClick={handleSaveChanges} className="mt-4 bg-brand-dark hover:bg-brand-dark/95 text-white font-bold py-3.5 px-8 rounded-lg shadow transition">שמור פרטי עסק</button>
+                            </div>
+                        )}
+                    </div>
+                );
+            };
+
+            const renderCustomerFlow = () => {
+                const isStep1Valid = 
+                    customerName.trim() !== '' && phoneSuffix.trim().length >= 7 && originCity !== '' && originStreet.trim() !== '' && originFloor !== '' && originElevator !== null && destCity !== '' && destStreet.trim() !== '' && destFloor !== '' && destElevator !== null;
+
+                return (
+                    <div className={`max-w-3xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden mb-24 border border-brand-light/30 text-right animate-fade-in ${view === 'admin_dash' ? 'mt-2' : 'mt-8'}`}>
+                        {/* Header Progress */}
+                        {view !== 'admin_dash' && (
+                            <div className="bg-gradient-to-r from-brand-dark to-brand-accent p-6 text-white text-center">
+                                <h1 className="text-3xl font-black mb-4 flex items-center justify-center space-x-2 space-x-reverse"><TnaLogo size="small" /><span className="mr-2 ml-2">{dict.appTitle}</span></h1>
+                                <div className="flex justify-center items-center space-x-2 sm:space-x-4 sm:space-x-reverse text-xs sm:text-sm font-medium">
+                                    <span className={`px-3 py-1 rounded-full ${step >= 1 ? 'bg-white text-brand-dark font-bold' : 'bg-brand-dark/40 text-brand-light'}`}>{dict.stepAddresses}</span><span className="w-4 sm:w-8 h-0.5 bg-brand-light/40"></span>
+                                    <span className={`px-3 py-1 rounded-full ${step >= 2 ? 'bg-white text-brand-dark font-bold' : 'bg-brand-dark/40 text-brand-light'}`}>{dict.stepInventory}</span><span className="w-4 sm:w-8 h-0.5 bg-brand-light/40"></span>
+                                    <span className={`px-3 py-1 rounded-full ${step >= 3 ? 'bg-white text-brand-dark font-bold' : 'bg-brand-dark/40 text-brand-light'}`}>{dict.stepSubmit}</span>
+                                </div>
+                            </div>
+                        )}
+                        {view === 'admin_dash' && (
+                            <div className="bg-brand-dark/5 p-4 border-b border-brand-light/30 flex justify-center items-center space-x-2 sm:space-x-4 sm:space-x-reverse text-xs sm:text-sm font-medium">
+                                <span className={`px-3 py-1 rounded-full ${step >= 1 ? 'bg-brand-dark text-white font-bold' : 'bg-brand-light/40 text-brand-dark'}`}>{dict.stepAddresses}</span><span className="w-4 sm:w-8 h-0.5 bg-brand-light/40"></span>
+                                <span className={`px-3 py-1 rounded-full ${step >= 2 ? 'bg-brand-dark text-white font-bold' : 'bg-brand-light/40 text-brand-dark'}`}>{dict.stepInventory}</span><span className="w-4 sm:w-8 h-0.5 bg-brand-light/40"></span>
+                                <span className={`px-3 py-1 rounded-full ${step >= 3 ? 'bg-brand-dark text-white font-bold' : 'bg-brand-light/40 text-brand-dark'}`}>{dict.stepSubmit}</span>
+                            </div>
+                        )}
+
+                        <div className="p-4 sm:p-8">
+                            {/* STEP 1 */}
+                            {step === 1 && (
+                                <div className="space-y-8 animate-fade-in">
+                                    
+                                    {/* QUICK ACTIONS: SEND TO CUSTOMER (Admin Only) */}
+                                    {view === 'admin_dash' && (
+                                        <div className="bg-blue-50 p-5 rounded-xl border border-blue-200 shadow-sm flex flex-col gap-4">
+                                            <div className="text-right w-full">
+                                                <h3 className="text-lg font-black text-blue-800">שליחת טופס ללקוח למילוי עצמי</h3>
+                                                <p className="text-sm text-blue-600 mt-1">הזן פרטי התקשרות בסיסיים מטה, ולחץ כאן לשליחת הקישור:</p>
+                                                {window.location.protocol === 'file:' && (
+                                                    <p className="text-sm text-red-600 font-black mt-2 bg-red-100 p-3 rounded-lg border border-red-300">
+                                                        ⚠️ אזהרה: אתה נמצא בקובץ המקומי במחשב שלך! שליחת קישורים חסומה. אנא פתח את האתר דרך הקישור של Netlify כדי לשלוח ללקוחות.
+                                                    </p>
+                                                )}
+                                            </div>
+                                            <div className="flex flex-wrap gap-2 w-full">
+                                                <button type="button" onClick={sendOrderLinkToWhatsApp} className="flex-1 min-w-[120px] bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 transition shadow-md">
+                                                    <span>💬</span> וואטסאפ
+                                                </button>
+                                                <button type="button" onClick={sendOrderLinkToEmail} className="flex-1 min-w-[120px] bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 transition shadow-md">
+                                                    <span>✉️</span> אימייל
+                                                </button>
+                                                <button type="button" onClick={copyClientLink} className="flex-1 min-w-[120px] bg-slate-600 hover:bg-slate-700 text-white font-bold py-3 px-4 rounded-lg flex items-center justify-center gap-2 transition shadow-md">
+                                                    <span>🔗</span> העתק קישור
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* CUSTOMER DETAILS */}
+                                    <div className="space-y-4 bg-brand-muted/20 p-4 sm:p-6 rounded-xl border border-brand-light/40">
+                                        <h2 className="text-xl font-extrabold text-brand-dark border-b border-brand-light/50 pb-2 flex items-center"><span className="w-2.5 h-6 bg-brand-dark rounded mr-2 ml-2"></span>{dict.customerTitle}</h2>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.fullName}</label><input type="text" placeholder="ישראל ישראלי" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-semibold text-right" value={customerName} onChange={(e) => setCustomerName(e.target.value)}/></div>
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.phoneNum}</label>
+                                                <div className="flex space-x-2 space-x-reverse" dir="ltr">
+                                                    <select className="p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white w-28 text-center font-bold text-gray-800" value={phonePrefix} onChange={(e) => setPhonePrefix(e.target.value)}>
+                                                        <option value="050">050</option><option value="052">052</option><option value="053">053</option><option value="054">054</option><option value="055">055</option><option value="058">058</option><option value="02">02</option><option value="03">03</option><option value="04">04</option><option value="08">08</option><option value="09">09</option><option value="072">072</option><option value="073">073</option><option value="077">077</option>
+                                                    </select>
+                                                    <input type="tel" maxLength="7" placeholder="1234567" className="flex-1 p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-semibold tracking-wider text-left" value={phoneSuffix} onChange={(e) => setPhoneSuffix(e.target.value.replace(/\D/g, ''))} />
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="mt-4"><label className="block text-sm font-semibold text-gray-700 mb-2">אימייל (אופציונלי)</label><input type="email" placeholder="customer@email.com" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-semibold text-left" value={customerEmail} onChange={e => setCustomerEmail(e.target.value)} /></div>
+                                    </div>
+
+                                    <div className="space-y-4">
+                                        <h2 className="text-xl font-extrabold text-brand-dark border-b pb-2 flex items-center"><span className="w-2.5 h-6 bg-brand-accent rounded mr-2 ml-2"></span>{dict.addressesTitle}</h2>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                            <SearchableSelect label={dict.cityLabel} value={originCity} onChange={setOriginCity} options={citiesList} placeholder="בחר או הקלד עיר..." />
+                                            <SearchableSelect label={dict.streetLabel} value={originStreet} onChange={setOriginStreet} options={originStreets} placeholder={originCity ? "בחר או הקלד רחוב..." : "בחר עיר קודם"} disabled={!originCity} />
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-4">
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.houseNumLabel}</label><input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-semibold text-center" value={originHouse} onChange={(e) => setOriginHouse(e.target.value)}/></div>
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.aptNumLabel}</label><input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-semibold text-center" value={originApt} onChange={(e) => setOriginApt(e.target.value)}/></div>
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.entranceLabel}</label><input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-semibold text-center" value={originEntrance} onChange={(e) => setOriginEntrance(e.target.value)}/></div>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.floorLabel}</label><input type="number" placeholder="0" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-semibold text-center" value={originFloor} onChange={(e) => setOriginFloor(e.target.value)}/></div>
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.elevatorLabel}</label>
+                                                <div className="flex space-x-4 space-x-reverse">
+                                                    <button onClick={() => setOriginElevator(true)} className={`flex-1 py-3 border rounded-lg font-bold transition ${originElevator === true ? 'bg-brand-muted border-brand-dark text-brand-dark ring-2 ring-brand-dark' : 'bg-white text-gray-600'}`}>{dict.yes}</button>
+                                                    <button onClick={() => setOriginElevator(false)} className={`flex-1 py-3 border rounded-lg font-bold transition ${originElevator === false ? 'bg-brand-muted border-brand-dark text-brand-dark ring-2 ring-brand-dark' : 'bg-white text-gray-600'}`}>{dict.no}</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 bg-gray-50 p-4 rounded-lg">
+                                            <div>
+                                                <label className="block text-sm font-semibold text-gray-700 mb-2">{dict.pathTypeLabel}</label>
+                                                <select className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-medium text-right" value={originPathType} onChange={(e) => setOriginPathType(e.target.value)}>
+                                                    <option value="paved">{dict.pathTypePaved}</option>
+                                                    <option value="unpaved">{dict.pathTypeUnpaved}</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-semibold text-gray-700 mb-2">{dict.distanceLabel}</label>
+                                                <select className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-dark outline-none bg-white font-medium mb-2 text-right" value={originPathDistance} onChange={(e) => setOriginPathDistance(e.target.value)}>
+                                                    <option value="0-10">{dict.dist0_10}</option><option value="10-50">{dict.dist10_50}</option><option value="50+">{dict.dist50plus}</option><option value="other">{dict.distOther}</option>
+                                                </select>
+                                                {originPathDistance === 'other' && <input type="text" placeholder={dict.distOtherPlaceholder} className="w-full p-3 border rounded-lg outline-none animate-fade-in bg-white text-right" value={originPathDistanceOther} onChange={(e) => setOriginPathDistanceOther(e.target.value)}/>}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* DESTINATION */}
+                                    <div className="space-y-4 pt-4 border-t mt-4 border-gray-200">
+                                        <h2 className="text-xl font-extrabold text-brand-dark border-b pb-2 flex items-center"><span className="w-2.5 h-6 bg-green-600 rounded mr-2 ml-2"></span>{dict.destAddressesTitle}</h2>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                            <SearchableSelect label={dict.cityLabel} value={destCity} onChange={setDestCity} options={citiesList} placeholder="בחר או הקלד עיר יעד..." />
+                                            <SearchableSelect label={dict.streetLabel} value={destStreet} onChange={setDestStreet} options={destStreets} placeholder={destCity ? "בחר או הקלד רחוב..." : "בחר עיר יעד קודם"} disabled={!destCity} />
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-4">
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.houseNumLabel}</label><input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-accent outline-none bg-white font-semibold text-center" value={destHouse} onChange={(e) => setDestHouse(e.target.value)}/></div>
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.aptNumLabel}</label><input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-accent outline-none bg-white font-semibold text-center" value={destApt} onChange={(e) => setDestApt(e.target.value)}/></div>
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.entranceLabel}</label><input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-accent outline-none bg-white font-semibold text-center" value={destEntrance} onChange={(e) => setDestEntrance(e.target.value)}/></div>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.floorLabel}</label><input type="number" placeholder="0" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-accent outline-none bg-white font-semibold text-center" value={destFloor} onChange={(e) => setDestFloor(e.target.value)}/></div>
+                                            <div><label className="block text-sm font-semibold text-gray-700 mb-2">{dict.destElevatorLabel}</label>
+                                                <div className="flex space-x-4 space-x-reverse">
+                                                    <button onClick={() => setDestElevator(true)} className={`flex-1 py-3 border rounded-lg font-bold transition ${destElevator === true ? 'bg-brand-muted border-brand-accent text-brand-dark ring-2 ring-brand-accent' : 'bg-white text-gray-600'}`}>{dict.yes}</button>
+                                                    <button onClick={() => setDestElevator(false)} className={`flex-1 py-3 border rounded-lg font-bold transition ${destElevator === false ? 'bg-brand-muted border-brand-accent text-brand-dark ring-2 ring-brand-accent' : 'bg-white text-gray-600'}`}>{dict.no}</button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 bg-gray-50 p-4 rounded-lg">
+                                            <div>
+                                                <label className="block text-sm font-semibold text-gray-700 mb-2">{dict.pathTypeLabel}</label>
+                                                <select className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-accent outline-none bg-white font-medium text-right" value={destPathType} onChange={(e) => setDestPathType(e.target.value)}>
+                                                    <option value="paved">{dict.pathTypePaved}</option>
+                                                    <option value="unpaved">{dict.pathTypeUnpaved}</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-semibold text-gray-700 mb-2">{dict.distanceLabel}</label>
+                                                <select className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-brand-accent outline-none bg-white font-medium mb-2 text-right" value={destPathDistance} onChange={(e) => setDestPathDistance(e.target.value)}>
+                                                    <option value="0-10">{dict.dist0_10}</option><option value="10-50">{dict.dist10_50}</option><option value="50+">{dict.dist50plus}</option><option value="other">{dict.distOther}</option>
+                                                </select>
+                                                {destPathDistance === 'other' && <input type="text" placeholder={dict.distOtherPlaceholder} className="w-full p-3 border rounded-lg outline-none animate-fade-in bg-white text-right" value={destPathDistanceOther} onChange={(e) => setDestPathDistanceOther(e.target.value)}/>}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="mt-8 flex justify-end border-t pt-6 border-gray-200">
+                                        <button disabled={!isStep1Valid} onClick={() => setStep(2)} className={`px-10 py-4 rounded-xl font-extrabold text-white text-lg transition ${isStep1Valid ? 'bg-brand-dark shadow-xl hover:bg-brand-dark/95 transform hover:-translate-y-0.5' : 'bg-gray-300 cursor-not-allowed'}`}>{dict.next}</button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {step === 2 && (
+                                <div className="space-y-8 animate-fade-in text-right">
+                                    <h2 className="text-2xl font-bold text-brand-dark border-b pb-2">{dict.inventoryTitle}</h2>
+                                    {['Living Room', 'Bedroom', 'Kitchen'].map(catEn => {
+                                        const catDict = { 'Living Room': dict.catLivingRoom, 'Bedroom': dict.catBedroom, 'Kitchen': dict.catKitchen };
+                                        const catItems = inventory.filter(i => i.category === catEn);
+                                        if(catItems.length === 0) return null;
+                                        return (
+                                            <div key={catEn} className="space-y-4">
+                                                <h3 className="text-lg font-bold text-gray-700 bg-brand-muted p-2 rounded-lg">{catDict[catEn] || catEn}</h3>
+                                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                                                    {catItems.map(item => {
+                                                        const count = itemsCount[item.id] || 0;
+                                                        return (
+                                                            <div key={item.id} className={`border rounded-xl p-4 flex flex-col items-center text-center transition duration-200 ${count > 0 ? 'border-brand-accent bg-brand-muted/40 shadow-sm' : 'hover:border-gray-400 bg-white'}`}>
+                                                                <SvgIcon name={item.icon} />
+                                                                <span className="font-bold text-sm mb-3 h-10 flex items-center justify-center text-gray-800">{item.nameHe}</span>
+                                                                <div className="flex items-center space-x-3 space-x-reverse bg-gray-100 rounded-lg p-1 w-full justify-center">
+                                                                    <button onClick={() => setItemsCount(p => ({...p, [item.id]: Math.max(0, (p[item.id]||0)-1)}))} className="w-8 h-8 bg-white rounded shadow text-gray-600 font-bold hover:text-red-500">-</button>
+                                                                    <span className="w-4 font-bold text-gray-800">{count}</span>
+                                                                    <button onClick={() => setItemsCount(p => ({...p, [item.id]: (p[item.id]||0)+1}))} className="w-8 h-8 bg-white rounded shadow text-gray-600 font-bold hover:text-brand-dark">+</button>
+                                                                </div>
+                                                                {count > 0 && (
+                                                                    <label className="mt-3 flex items-center space-x-2 space-x-reverse text-xs text-gray-700 cursor-pointer animate-fade-in bg-white/80 p-1.5 rounded border w-full justify-center">
+                                                                        <input type="checkbox" checked={!!itemsAssembly[item.id]} onChange={() => setItemsAssembly(p => ({...p, [item.id]: !p[item.id]}))} className="w-4 h-4 rounded text-brand-dark focus:ring-0" />
+                                                                        <span>{dict.assemblyLabel}</span>
+                                                                    </label>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        )
+                                    })}
+                                    <div className="pt-6 border-t border-gray-100">
+                                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-2">
+                                            <div>
+                                                <h3 className="text-lg font-bold text-gray-800 flex items-center"><SvgIcon name="box"/> {dict.boxesTitle}</h3>
+                                                <p className="text-xs text-gray-400 mt-1">מחושב לפי נפח של {boxVolume} קוב לקרטון</p>
+                                            </div>
+                                            <div className="flex items-center space-x-3 space-x-reverse bg-gray-100 rounded-xl p-2 w-full sm:w-auto justify-center">
+                                                <button onClick={() => setBoxQuantity(p => Math.max(0, p - 1))} className="w-10 h-10 bg-white rounded-lg shadow text-gray-600 font-extrabold text-xl hover:text-red-500">-</button>
+                                                <input type="number" min="0" className="w-16 text-center font-black text-xl text-gray-800 bg-transparent border-none focus:outline-none focus:ring-0" value={boxQuantity} onChange={(e) => setBoxQuantity(Math.max(0, parseInt(e.target.value) || 0))} />
+                                                <button onClick={() => setBoxQuantity(p => p + 1)} className="w-10 h-10 bg-white rounded-lg shadow text-gray-600 font-extrabold text-xl hover:text-brand-dark">+</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div className="flex justify-between pt-4 border-t border-gray-100">
+                                        <button onClick={() => setStep(1)} className="px-6 py-3 rounded-lg font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition">חזור</button>
+                                        <button onClick={() => setStep(3)} className="px-8 py-3.5 rounded-lg font-bold text-white bg-brand-dark hover:bg-brand-dark/95 shadow-md transition">{dict.getQuoteBtn}</button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {step === 3 && (
+                                <div className="space-y-6 animate-fade-in text-center">
+                                    <h2 className="text-3xl font-black text-brand-dark">{dict.summaryTitle}</h2>
+                                    <p className="text-gray-500">{dict.summaryDesc}</p>
+                                    <div className="bg-brand-muted/30 rounded-2xl p-6 border border-brand-light/40 text-right text-gray-800 inline-block w-full max-w-xl mx-auto text-start space-y-4">
+                                        <div className="p-4 bg-white rounded-xl border border-gray-100 flex items-center justify-between">
+                                            <div>
+                                                <p className="text-xs text-brand-accent font-bold uppercase tracking-wider">{dict.customerTitle}</p>
+                                                <p className="text-sm font-bold text-gray-800 mt-1">{customerName}</p>
+                                                <p className="text-xs text-gray-500">{phonePrefix}-{phoneSuffix}</p>
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                            <div className="p-4 bg-white rounded-xl border border-gray-100">
+                                                <p className="text-xs text-brand-accent font-bold uppercase tracking-wider">{dict.addressesTitle}</p>
+                                                <p className="text-sm font-bold text-gray-800 mt-1">{formatAddress(originCity, originStreet, originHouse, originApt, originEntrance)}</p>
+                                                <p className="text-xs text-gray-500 mt-1">קומה {originFloor} • {originElevator ? dict.yes : dict.no} מעלית</p>
+                                            </div>
+                                            <div className="p-4 bg-white rounded-xl border border-gray-100">
+                                                <p className="text-xs text-brand-accent font-bold uppercase tracking-wider">{dict.destAddressesTitle}</p>
+                                                <p className="text-sm font-bold text-gray-800 mt-1">{formatAddress(destCity, destStreet, destHouse, destApt, destEntrance)}</p>
+                                                <p className="text-xs text-gray-500 mt-1">קומה {destFloor} • {destElevator ? dict.yes : dict.no} מעלית</p>
+                                            </div>
+                                        </div>
+                                        <div className="p-4 bg-white rounded-xl border border-gray-100">
+                                            <p className="text-xs text-brand-accent font-bold uppercase tracking-wider mb-2">{dict.inventoryTitle}</p>
+                                            <ul className="list-disc list-inside text-sm text-gray-700 space-y-1">
+                                                {Object.entries(itemsCount).map(([id, qty]) => {
+                                                    if(qty > 0) {
+                                                        const item = inventory.find(i => i.id === id);
+                                                        return <li key={id}>{qty}x {item ? item.nameHe : ''} {itemsAssembly[id] ? ` (${dict.assemblyLabel})` : ''}</li>
+                                                    }
+                                                    return null;
+                                                })}
+                                                {boxQuantity > 0 && <li>{boxQuantity}x קרטונים</li>}
+                                            </ul>
+                                        </div>
+                                    </div>
+                                    <div className="flex justify-between pt-4 w-full max-w-xl mx-auto">
+                                        <button onClick={() => setStep(2)} className="px-6 py-3 rounded-lg font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition">חזור</button>
+                                        <button onClick={submitCustomerFlow} className="px-8 py-3.5 rounded-lg font-bold text-white bg-green-600 shadow-lg hover:bg-green-700 transition">{dict.submitBtn}</button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {step === 4 && lastSubmittedOrder && (
+                                <div className="py-4 animate-fade-in text-center">
+                                    <div className="w-16 h-16 bg-green-100 text-green-500 rounded-full flex items-center justify-center mx-auto mb-4">
+                                        <span className="text-3xl font-bold">✓</span>
+                                    </div>
+                                    <h2 className="text-2xl font-black text-brand-dark mb-2">{dict.successTitle}</h2>
+                                    <p className="text-gray-500 text-sm mb-6">{dict.successDesc}</p>
+                                    
+                                    <div id="receipt-print-area" className="bg-white border-2 border-dashed border-brand-light p-8 rounded-xl max-w-xl mx-auto shadow-sm text-gray-800 text-right space-y-4 mb-6 relative animate-fade-in">
+                                        <div className="absolute top-2 left-2 text-[10px] font-bold text-gray-400">בס"ד</div>
+                                        <div className="text-center mb-6 border-b pb-4">
+                                            <span className="text-2xl font-black text-brand-dark block">{bizName}</span>
+                                            <span className="text-[10px] uppercase font-bold text-brand-accent tracking-widest">Tene Moving • {bizPhone}</span>
+                                            <h3 className="text-lg font-bold border-b border-gray-200 pb-2 mt-4 uppercase tracking-wider text-gray-700">{dict.receiptTitle}</h3>
+                                        </div>
+
+                                        <div className="mb-4 text-sm bg-gray-50 p-3 rounded">
+                                            <b>{dict.customerTitle}:</b> {customerName} | {phonePrefix}-{phoneSuffix}
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
+                                            <div>
+                                                <h4 className="font-extrabold text-sm text-brand-dark border-b pb-1 mb-2 uppercase">{dict.addressesTitle}</h4>
+                                                <div className="mt-2 text-xs leading-relaxed space-y-1">
+                                                    <p className="font-bold text-sm">{formatAddress(originCity, originStreet, originHouse, originApt, originEntrance)}</p>
+                                                    <p><b>קומה:</b> {originFloor} | <b>מעלית:</b> {originElevator ? dict.yes : dict.no}</p>
+                                                    <p><b>סוג שביל:</b> {originPathType === 'paved' ? dict.pathTypePaved : dict.pathTypeUnpaved}</p>
+                                                    <p><b>מרחק:</b> {originPathDistance === 'other' ? originPathDistanceOther + 'מ' : originPathDistance}</p>
+                                                </div>
+                                            </div>
+                                            <div>
+                                                <h4 className="font-extrabold text-sm text-brand-dark border-b pb-1 mb-2 uppercase">{dict.destAddressesTitle}</h4>
+                                                <div className="mt-2 text-xs leading-relaxed space-y-1">
+                                                    <p className="font-bold text-sm">{formatAddress(destCity, destStreet, destHouse, destApt, destEntrance)}</p>
+                                                    <p><b>קומה פריקה:</b> {destFloor} | <b>מעלית:</b> {destElevator ? dict.yes : dict.no}</p>
+                                                    <p><b>סוג שביל:</b> {destPathType === 'paved' ? dict.pathTypePaved : dict.pathTypeUnpaved}</p>
+                                                    <p><b>מרחק:</b> {destPathDistance === 'other' ? destPathDistanceOther + 'מ' : destPathDistance}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <h4 className="font-extrabold text-sm text-brand-dark border-b pb-1 mb-2 uppercase">{dict.inventoryTitle}</h4>
+                                            <ul className="text-xs space-y-2">
+                                                {Object.entries(itemsCount).map(([id, qty]) => {
+                                                    if(qty > 0) {
+                                                        const item = inventory.find(i => i.id === id);
+                                                        const needsAssm = itemsAssembly[id];
+                                                        return (
+                                                            <li key={id} className="flex justify-between items-center border-b border-gray-100 pb-1">
+                                                                <span><b>{qty}x</b> {item ? item.nameHe : ''}</span>
+                                                                {needsAssm && <span className="bg-orange-100 text-orange-800 text-[10px] px-2 py-0.5 rounded font-bold">{dict.assemblyLabel}</span>}
+                                                            </li>
+                                                        )
+                                                    }
+                                                    return null;
+                                                })}
+                                                {boxQuantity > 0 && (
+                                                    <li className="flex justify-between items-center pt-2 font-bold border-b border-gray-100 pb-1">
+                                                        <span>{dict.cartonsCountLabel}:</span>
+                                                        <span>{boxQuantity}</span>
+                                                    </li>
+                                                )}
+                                            </ul>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row justify-center items-center space-y-4 sm:space-y-0 sm:space-x-4 sm:space-x-reverse max-w-xl mx-auto print:hidden">
+                                        <button onClick={() => window.print()} className="w-full sm:w-auto px-6 py-3.5 bg-brand-dark text-white font-bold rounded-lg hover:bg-brand-dark/95 transition shadow-md">
+                                            🖨️ {dict.printBtn}
+                                        </button>
+                                        <button onClick={() => { 
+                                            if (view === 'admin_dash') {
+                                                setAdminTab('orders');
+                                                setStep(1); setItemsCount({}); setItemsAssembly({}); 
+                                                setCustomerName(''); setPhonePrefix('050'); setPhoneSuffix('');
+                                                setOriginCity(''); setOriginStreet(''); setOriginHouse(''); setOriginApt(''); setOriginEntrance(''); setOriginFloor('0'); setOriginElevator(null); 
+                                                setDestCity(''); setDestStreet(''); setDestHouse(''); setDestApt(''); setDestEntrance(''); setDestFloor('0'); setDestElevator(null); 
+                                                setOriginPathDistance('0-10'); setOriginPathType('paved'); setOriginPathDistanceOther(''); 
+                                                setDestPathDistance('0-10'); setDestPathType('paved'); setDestPathDistanceOther(''); 
+                                                setBoxQuantity(0); 
+                                            } else {
+                                                window.location.reload();
+                                            }
+                                        }} className="w-full sm:w-auto px-6 py-3.5 border-2 border-brand-dark text-brand-dark font-bold rounded-lg hover:bg-brand-muted transition">
+                                            {view === 'admin_dash' ? 'חזור ללוח ההזמנות' : 'מילוי טופס חדש'}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                );
+            };
+
+            return (
+                <div className="min-h-screen pb-10" dir={dir}>
+                    {view === 'customer_flow' && (
+                        <div className="absolute top-4 right-4 left-4 flex justify-between items-center z-10 px-4 max-w-5xl mx-auto print:hidden">
+                            <span className="text-brand-dark font-black text-sm">{bizName}</span>
+                        </div>
+                    )}
+
+                    {view === 'admin_login' && renderAdminLogin()}
+                    {view === 'admin_dash' && renderAdminDash()}
+                    {view === 'customer_flow' && renderCustomerFlow()}
+                    
+                    {renderEventModal()}
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
